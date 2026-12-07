@@ -192,7 +192,7 @@ When the reviewer signs off **and** `statusCheckRollup` is green **and** no acti
 finding is unresolved:
 1. **Apply the `ship:ready` label** — bootstrap the taxonomy first, then a plain edit:
    ```bash
-   python3 ~/.claude/skills/pr-watch/scripts/pr_label.py ensure <r>
+   python3 "${CLAUDE_SKILL_DIR}/../pr-watch/scripts/pr_label.py" ensure <r>
    gh pr edit <n> --repo <r> --add-label "ship:ready"
    ```
    Never `gh label create` it by hand — the label's color and description have exactly
@@ -216,7 +216,7 @@ finding is unresolved:
 ## Protocol records
 
 Your round comments carry **pr-review:v1 records** (compact JSON in HTML-comment
-markers; generate with `~/.claude/skills/pr-watch/scripts/pr_record.py`'s
+markers; generate with `${CLAUDE_SKILL_DIR}/../pr-watch/scripts/pr_record.py`'s
 `serialize()` — never hand-write the JSON):
 
 - **After triage** (step 4): one `disposition` record per finding you acted on —
