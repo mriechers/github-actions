@@ -1,0 +1,11 @@
+{
+  "name": "github-actions",
+  "description": "💻 CODE ONLY · The skills in .claude/skills/ (ship-pr, pr-watch and the rest), packaged as a plugin.",
+  "author": {
+    "name": "Mark Riechers"
+  },
+  "keywords": [
+    "surface:code-only"
+  ],
+  "skills": "./.claude/skills/"
+}
