@@ -46,7 +46,7 @@ through the same helper so there is exactly one definition of the taxonomy. On t
 pass, resolve `pr_label.py` at its deployed sibling path:
 
 ```bash
-ls ~/.claude/skills/pr-watch/scripts/pr_label.py
+ls "${CLAUDE_SKILL_DIR}/../pr-watch/scripts/pr_label.py"
 ```
 
 If it does not exist, say so and stop — the handshake is not installed (both skills
@@ -243,7 +243,7 @@ it. `ship:escalated` = unstick it. Nothing else should ever be in the user's cou
 
 **Record duties.** When the Leader stamps `ship:ready` inline on a cleared PR, it also
 posts a `terminal` record (`state: ready`) via
-`~/.claude/skills/pr-watch/scripts/pr_record.py`'s `serialize()` in the closing
+`${CLAUDE_SKILL_DIR}/../pr-watch/scripts/pr_record.py`'s `serialize()` in the closing
 comment. The gated flow needs no record — `ship:blocked` is non-terminal; the triage
 plan the shipwright posted is the evidence.
 
