@@ -1,0 +1,83 @@
+name: Marketplace lint (reusable)
+
+# Checks a Claude plugin marketplace repo against one authoring standard:
+# plugin names, the portability banner and its matching keyword, the layout of
+# each plugin under ./plugins/, README and LICENSE, no bin/, and remote entries
+# pinned to a full commit and owned by the marketplace's own owner.
+#
+# The check is scripts/marketplace-lint/lint-marketplace.sh in this repo. It is
+# plain bash and jq: no model, no network. Run the same script locally with
+#
+#   bash scripts/marketplace-lint/lint-marketplace.sh /path/to/marketplace-repo
+#
+# Why it lives here: the marketplace repos sit under different owners, and a
+# reusable workflow in a private repo cannot be called across owners. This repo
+# is public so one definition can serve all of them.
+#
+# Consumers add .github/workflows/marketplace-lint.yml:
+#
+#   name: Marketplace lint
+#   on:
+#     pull_request:
+#     push:
+#       branches: [main]
+#   jobs:
+#     lint:
+#       permissions:
+#         contents: read
+#       uses: mriechers/github-actions/.github/workflows/marketplace-lint.yml@<sha>
+#
+# Pin a full commit SHA. The script is checked out at the same commit as this
+# workflow, so the pin covers both.
+
+on:
+  workflow_call:
+    inputs:
+      claude-validate:
+        description: >-
+          Also install the Claude Code CLI and run `claude plugin validate` on
+          the marketplace and each plugin. Off by default: it adds an npm
+          install to every run, and it has not yet been proven on a hosted
+          runner without a Claude login. Turn it on in one consumer first.
+        required: false
+        type: boolean
+        default: false
+      runs-on:
+        description: Runner label. Needs bash, jq and git, which ubuntu-latest has.
+        required: false
+        type: string
+        default: ubuntu-latest
+
+jobs:
+  lint:
+    name: marketplace-lint
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    steps:
+      - name: Checkout the marketplace
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          persist-credentials: false
+
+      # The script comes from this repo at the commit the caller pinned, so a
+      # consumer's pin fixes the rules as well as the workflow.
+      - name: Checkout the lint script
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          repository: mriechers/github-actions
+          ref: ${{ github.job_workflow_sha }}
+          path: .marketplace-lint
+          sparse-checkout: scripts/marketplace-lint
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install the Claude Code CLI
+        if: ${{ inputs.claude-validate }}
+        run: npm install --global @anthropic-ai/claude-code
+
+      - name: Run the lint
+        env:
+          LINT_REQUIRE_CLAUDE: ${{ inputs.claude-validate && '1' || '0' }}
+        # The script reads .claude-plugin/ and plugins/ only, so its own
+        # checkout under .marketplace-lint/ is never linted.
+        run: bash .marketplace-lint/scripts/marketplace-lint/lint-marketplace.sh .

@@ -28,6 +28,9 @@ jobs:
             python3 -m unittest discover -s "$dir" -v || status=1
           done
           exit "$status"
+      # The marketplace lint is bash and jq. One broken fixture per rule.
+      - name: Marketplace lint tests
+        run: bash scripts/marketplace-lint/lint-marketplace.test.sh
 
   # The floor reusable, run on this repo's own changes. The swept stub cannot
   # live here (its filename is the reusable's), so this is the only place a
