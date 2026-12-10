@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# lint-marketplace.sh [repo-root] — check a domain marketplace repo against the
+# authoring standard (skill-ops ADRs 0014, 0015, 0018).
+#
+# Deterministic: no model, no network. Reads .claude-plugin/marketplace.json and
+# every plugin under ./plugins/. `claude plugin validate` runs too when the
+# `claude` CLI is on PATH (set LINT_REQUIRE_CLAUDE=1 to fail when it is not).
+#
+# The repo owner, needed for the first-party rule on remote entries, comes from
+# LINT_OWNER, then GITHUB_REPOSITORY_OWNER (set by GitHub Actions), then the
+# origin remote.
+#
+# Exit 0 = no errors (warnings allowed), 1 = at least one error, 2 = usage.
+# Bash 3.2-safe: no mapfile, no associative arrays.
+set -uo pipefail
+
+ROOT="${1:-.}"
+MANIFEST="$ROOT/.claude-plugin/marketplace.json"
+command -v jq >/dev/null 2>&1 || { echo "lint-marketplace: jq is required"; exit 2; }
+[ -d "$ROOT" ] || { echo "usage: lint-marketplace.sh [repo-root]"; exit 2; }
+
+errors=0
+warnings=0
+err(){ printf '  [ERROR] %s\n' "$1"; errors=$((errors+1)); }
+warn(){ printf '  [WARN]  %s\n' "$1"; warnings=$((warnings+1)); }
+
+BANNER_AI='🌐 CLAUDE.AI + CODE'
+BANNER_CODE='💻 CODE ONLY'
+NAME_RE='^[a-z0-9]+(-[a-z0-9]+)*$'
+# ADR 0018: a plugin reads a credential by name and never names the store.
+STORE_RE='get-secret\.sh|op read|security find-generic-password|infisical'
+
+echo "== marketplace lint: $MANIFEST =="
+if [ ! -f "$MANIFEST" ]; then
+  err "no .claude-plugin/marketplace.json"
+  echo "LINT FAILED (1 error)"; exit 1
+fi
+if ! jq -e '.plugins | type == "array"' "$MANIFEST" >/dev/null 2>&1; then
+  err "marketplace.json does not parse, or has no plugins array"
+  echo "LINT FAILED (1 error)"; exit 1
+fi
+
+OWNER="${LINT_OWNER:-${GITHUB_REPOSITORY_OWNER:-}}"
+if [ -z "$OWNER" ]; then
+  # git@github.com:owner/repo.git and https://github.com/owner/repo both end
+  # in owner/repo, so take the second-to-last path segment.
+  _url="$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)"
+  _url="${_url%.git}"
+  _url="${_url%/*}"
+  OWNER="${_url##*[:/]}"
+fi
+
+dupes="$(jq -r '.plugins[].name' "$MANIFEST" | sort | uniq -d)"
+[ -z "$dupes" ] || err "duplicate plugin names: $(printf '%s' "$dupes" | tr '\n' ' ')"
+
+count="$(jq '.plugins | length' "$MANIFEST")"
+i=0
+while [ "$i" -lt "$count" ]; do
+  name="$(jq -r ".plugins[$i].name // \"\"" "$MANIFEST")"
+  desc="$(jq -r ".plugins[$i].description // \"\"" "$MANIFEST")"
+  stype="$(jq -r ".plugins[$i].source | type" "$MANIFEST")"
+  i=$((i+1))
+  echo "-- $name"
+
+  # Name format (ADR 0014).
+  if ! grep -qE "$NAME_RE" <<<"$name" || [ "${#name}" -gt 64 ]; then
+    err "$name: name must be lowercase letters, digits and single hyphens, at most 64 characters"
+  fi
+
+  # Portability banner (ADR 0015). The description is the text people see at install.
+  class=""
+  case "$desc" in
+    "$BANNER_AI"*)   class="claude-ai" ;;
+    "$BANNER_CODE"*) class="code-only" ;;
+    *) err "$name: description must start with '$BANNER_AI' or '$BANNER_CODE'" ;;
+  esac
+
+  if [ "$stype" = "string" ]; then
+    src="$(jq -r ".plugins[$((i-1))].source" "$MANIFEST")"
+    if [ "$src" != "./plugins/$name" ]; then
+      err "$name: local source must be ./plugins/$name (found '$src')"
+      continue
+    fi
+    dir="$ROOT/plugins/$name"
+    if [ ! -d "$dir" ]; then err "$name: $src does not exist"; continue; fi
+
+    pj="$dir/.claude-plugin/plugin.json"
+    if [ ! -f "$pj" ] || ! jq -e . "$pj" >/dev/null 2>&1; then
+      err "$name: missing or unparseable .claude-plugin/plugin.json"
+    else
+      pname="$(jq -r '.name // ""' "$pj")"
+      [ "$pname" = "$name" ] || err "$name: plugin.json name is '$pname'"
+      # The keyword is the same class, stated for tooling. It must agree with the banner.
+      kw="$(jq -r '[.keywords[]? | select(startswith("surface:"))] | join(",")' "$pj")"
+      if [ -z "$kw" ]; then
+        err "$name: plugin.json keywords needs surface:claude-ai or surface:code-only"
+      elif [ -n "$class" ] && [ "$kw" != "surface:$class" ]; then
+        err "$name: banner says $class but plugin.json keyword is '$kw'"
+      fi
+    fi
+
+    if [ ! -f "$dir/README.md" ]; then
+      err "$name: no README.md"
+    elif [ "$(wc -w < "$dir/README.md")" -lt 40 ]; then
+      err "$name: README.md is under 40 words"
+    fi
+    [ -f "$dir/LICENSE" ] || err "$name: no LICENSE"
+    # claude.ai refuses a plugin that ships bin/.
+    [ ! -e "$dir/bin" ] || err "$name: ships bin/, which claude.ai refuses"
+
+    stores="$(grep -rIlE "$STORE_RE" "$dir" 2>/dev/null | sed "s#^$ROOT/##" | tr '\n' ' ')"
+    if [ "$class" = "claude-ai" ]; then
+      # A claude.ai plugin has only connectors and its own folder to work with.
+      [ -z "$stores" ] || err "$name: 🌐 plugin names a credential store: $stores"
+      # shellcheck disable=SC2016  # a literal $HOME is what we are looking for
+      paths="$(grep -rIlE '(^|[^A-Za-z0-9_])(~|\$HOME)/|/Users/[A-Za-z]' "$dir" 2>/dev/null | sed "s#^$ROOT/##" | tr '\n' ' ')"
+      [ -z "$paths" ] || err "$name: 🌐 plugin reaches outside its folder (home or absolute path): $paths"
+      case "$desc" in
+        *"Cowork, not Chat"*) ;;
+        *) if [ -d "$dir/agents" ] || [ -d "$dir/hooks" ] || [ -f "$dir/.mcp.json" ]; then
+             warn "$name: has agents, hooks or local MCP, which Chat ignores; add ' · Cowork, not Chat' to the banner"
+           fi ;;
+      esac
+    else
+      [ -z "$stores" ] || warn "$name: names a credential store (ADR 0018 says read by name): $stores"
+    fi
+
+  elif [ "$stype" = "object" ]; then
+    kind="$(jq -r ".plugins[$((i-1))].source.source // \"\"" "$MANIFEST")"
+    repo="$(jq -r ".plugins[$((i-1))].source.repo // .plugins[$((i-1))].source.url // \"\"" "$MANIFEST")"
+    sha="$(jq -r ".plugins[$((i-1))].source.sha // \"\"" "$MANIFEST")"
+    # Every remote entry is pinned to a full commit SHA (ADR 0014).
+    grep -qE '^[0-9a-f]{40}$' <<<"$sha" || err "$name: remote entry needs a 40-character commit sha"
+    # First-party only: the plugin repo has the same owner as the marketplace.
+    repo="${repo%.git}"
+    rowner="${repo%/*}"; rowner="${rowner##*[:/]}"
+    if [ -z "$OWNER" ]; then
+      err "$name: cannot tell this repo's owner; set LINT_OWNER"
+    elif [ "$rowner" != "$OWNER" ]; then
+      err "$name: $kind source '$repo' is not owned by $OWNER (marketplaces list first-party plugins only)"
+    fi
+  else
+    err "$name: source must be ./plugins/$name or a pinned remote object"
+  fi
+done
+
+# A plugin folder nobody lists is dead weight or a forgotten entry.
+if [ -d "$ROOT/plugins" ]; then
+  for d in "$ROOT"/plugins/*/; do
+    [ -d "$d" ] || continue
+    b="$(basename "$d")"
+    jq -e --arg n "$b" '.plugins[] | select(.name == $n)' "$MANIFEST" >/dev/null 2>&1 \
+      || warn "plugins/$b has no marketplace entry"
+  done
+fi
+
+echo "-- claude plugin validate"
+if command -v claude >/dev/null 2>&1; then
+  if out="$(claude plugin validate "$ROOT" 2>&1)"; then
+    echo "  marketplace: ok"
+  else
+    err "claude plugin validate failed on the marketplace"; printf '%s\n' "$out" | sed 's/^/      /'
+  fi
+  for d in "$ROOT"/plugins/*/; do
+    [ -f "$d.claude-plugin/plugin.json" ] || continue
+    if out="$(claude plugin validate "$d" 2>&1)"; then
+      echo "  $(basename "$d"): ok"
+    else
+      err "claude plugin validate failed on plugins/$(basename "$d")"; printf '%s\n' "$out" | sed 's/^/      /'
+    fi
+  done
+elif [ "${LINT_REQUIRE_CLAUDE:-0}" = "1" ]; then
+  err "claude CLI not found and LINT_REQUIRE_CLAUDE=1"
+else
+  warn "claude CLI not found; skipped claude plugin validate"
+fi
+
+echo "== end lint: $errors error(s), $warnings warning(s) =="
+if [ "$errors" -eq 0 ]; then echo "LINT OK"; exit 0; fi
+echo "LINT FAILED"; exit 1

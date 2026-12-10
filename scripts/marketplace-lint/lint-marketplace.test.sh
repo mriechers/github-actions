@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Tests for lint-marketplace.sh: one good fixture, then one broken fixture per rule.
+# Each case rebuilds the good marketplace, breaks exactly one thing, and checks
+# both the exit status and the message, so a rule cannot pass for the wrong reason.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+LINT="${LINT:-$HERE/lint-marketplace.sh}"
+[ -f "$LINT" ] || LINT="$HERE/../scripts/lint-marketplace.sh"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+pass=0; fail=0
+
+# A README comfortably over the 40-word floor.
+readme(){ printf 'word %.0s' $(seq 1 45) > "$1"; }
+
+# build <dir>: a marketplace with one local code-only plugin and one pinned remote.
+build(){
+  local r="$1"; rm -rf "$r"
+  mkdir -p "$r/.claude-plugin" "$r/plugins/alpha/.claude-plugin"
+  cat > "$r/.claude-plugin/marketplace.json" <<'JSON'
+{"name":"t-skills","owner":{"name":"T"},"plugins":[
+ {"name":"alpha","source":"./plugins/alpha","description":"💻 CODE ONLY · A test plugin."},
+ {"name":"beta","source":{"source":"github","repo":"acme/beta","sha":"0123456789abcdef0123456789abcdef01234567"},"description":"💻 CODE ONLY · Remote."}
+]}
+JSON
+  cat > "$r/plugins/alpha/.claude-plugin/plugin.json" <<'JSON'
+{"name":"alpha","description":"x","keywords":["surface:code-only"]}
+JSON
+  readme "$r/plugins/alpha/README.md"
+  echo MIT > "$r/plugins/alpha/LICENSE"
+}
+
+# run <label> <want-exit> <want-text> : lint $R and compare.
+run(){
+  local label="$1" want="$2" text="$3" out rc
+  # PATH is stripped of `claude` so the suite is deterministic and fast; the
+  # validate step is covered by its own two cases below.
+  out="$(LINT_OWNER=acme PATH="$NOCLAUDE" bash "$LINT" "$R" 2>&1)"; rc=$?
+  if [ "$rc" -eq "$want" ] && grep -qF -- "$text" <<<"$out"; then
+    pass=$((pass+1)); echo "ok   $label"
+  else
+    fail=$((fail+1)); echo "FAIL $label (exit $rc, wanted $want, text '$text')"; printf '%s\n' "$out" | sed 's/^/     /'
+  fi
+}
+
+# A PATH with jq and coreutils but no claude.
+NOCLAUDE="$TMP/bin:/usr/bin:/bin"
+mkdir -p "$TMP/bin"; ln -s "$(command -v jq)" "$TMP/bin/jq"
+R="$TMP/m"
+M(){ jq "$1" "$R/.claude-plugin/marketplace.json" > "$TMP/x.json" && mv "$TMP/x.json" "$R/.claude-plugin/marketplace.json"; }
+P(){ jq "$1" "$R/plugins/alpha/.claude-plugin/plugin.json" > "$TMP/x.json" && mv "$TMP/x.json" "$R/plugins/alpha/.claude-plugin/plugin.json"; }
+
+build "$R"; run "good marketplace passes" 0 "LINT OK"
+
+build "$R"; rm "$R/.claude-plugin/marketplace.json"; run "no manifest" 1 "no .claude-plugin/marketplace.json"
+build "$R"; echo '{' > "$R/.claude-plugin/marketplace.json"; run "unparseable manifest" 1 "does not parse"
+build "$R"; M '.plugins[0].name="Alpha_One"'; run "bad name format" 1 "name must be lowercase"
+build "$R"; M '.plugins[1].name="alpha"'; run "duplicate name" 1 "duplicate plugin names"
+build "$R"; M '.plugins[0].description="A test plugin."'; run "missing banner" 1 "description must start with"
+build "$R"; M '.plugins[0].source="./"'; run "source ./ refused" 1 "local source must be ./plugins/alpha"
+build "$R"; M '.plugins[0].source="./alpha"'; run "source outside plugins/" 1 "local source must be ./plugins/alpha"
+build "$R"; rm -rf "$R/plugins/alpha"; run "missing plugin dir" 1 "does not exist"
+build "$R"; rm "$R/plugins/alpha/.claude-plugin/plugin.json"; run "missing plugin.json" 1 "missing or unparseable"
+build "$R"; P '.name="other"'; run "plugin.json name mismatch" 1 "plugin.json name is 'other'"
+build "$R"; P 'del(.keywords)'; run "missing surface keyword" 1 "keywords needs surface:"
+build "$R"; P '.keywords=["surface:claude-ai"]'; run "banner and keyword disagree" 1 "banner says code-only"
+build "$R"; rm "$R/plugins/alpha/README.md"; run "no README" 1 "no README.md"
+build "$R"; echo "too short" > "$R/plugins/alpha/README.md"; run "short README" 1 "under 40 words"
+build "$R"; rm "$R/plugins/alpha/LICENSE"; run "no LICENSE" 1 "no LICENSE"
+build "$R"; mkdir "$R/plugins/alpha/bin"; run "ships bin/" 1 "ships bin/"
+build "$R"; M '.plugins[1].source.sha="main"'; run "remote not sha-pinned" 1 "40-character commit sha"
+build "$R"; M 'del(.plugins[1].source.sha)'; run "remote with no sha" 1 "40-character commit sha"
+build "$R"; M '.plugins[1].source.repo="stranger/beta"'; run "third-party remote" 1 "is not owned by acme"
+build "$R"; M '.plugins[1].source=42'; run "source wrong type" 1 "source must be"
+
+# Code-only plugins may name a store for now: warned, not failed.
+build "$R"; echo 'run get-secret.sh KEY' > "$R/plugins/alpha/notes.md"; run "store name warns on code-only" 0 "names a credential store"
+build "$R"; mkdir "$R/plugins/gamma"; run "unlisted plugin folder warns" 0 "plugins/gamma has no marketplace entry"
+
+# claude.ai plugins: stricter.
+ai(){ build "$R"; M '.plugins[0].description="🌐 CLAUDE.AI + CODE · A test plugin."'; P '.keywords=["surface:claude-ai"]'; }
+ai; run "good claude.ai plugin passes" 0 "LINT OK"
+ai; echo 'run get-secret.sh KEY' > "$R/plugins/alpha/notes.md"; run "claude.ai plugin names a store" 1 "names a credential store"
+ai; echo 'see ~/Developer/x' > "$R/plugins/alpha/notes.md"; run "claude.ai plugin uses a home path" 1 "reaches outside its folder"
+ai; mkdir "$R/plugins/alpha/hooks"; run "claude.ai plugin with hooks warns" 0 "Cowork, not Chat"
+
+# The validate step: a stub `claude` that fails, and the require flag with none.
+build "$R"
+out="$(LINT_OWNER=acme LINT_REQUIRE_CLAUDE=1 PATH="$NOCLAUDE" bash "$LINT" "$R" 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "claude CLI not found" <<<"$out"; then pass=$((pass+1)); echo "ok   require flag fails without claude"
+else fail=$((fail+1)); echo "FAIL require flag fails without claude (exit $rc)"; fi
+mkdir -p "$TMP/stub"; printf '#!/bin/sh\necho "stub: invalid"\nexit 1\n' > "$TMP/stub/claude"; chmod +x "$TMP/stub/claude"
+out="$(LINT_OWNER=acme PATH="$TMP/stub:$NOCLAUDE" bash "$LINT" "$R" 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ] && grep -qF "claude plugin validate failed" <<<"$out"; then pass=$((pass+1)); echo "ok   failing validate fails the lint"
+else fail=$((fail+1)); echo "FAIL failing validate fails the lint (exit $rc)"; fi
+
+echo "== $pass passed, $fail failed =="
+[ "$fail" -eq 0 ]
