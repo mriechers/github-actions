@@ -30,6 +30,33 @@ NAME_RE='^[a-z0-9]+(-[a-z0-9]+)*$'
 # ADR 0018: a plugin reads a credential by name and never names the store.
 STORE_RE='get-secret\.sh|op read|security find-generic-password|infisical'
 
+# skill_reaches_out <skill-dir>: print the skill's text files that point outside
+# the skill folder. Two signs: a name for the plugin's root, or a relative path
+# with more "../" steps than the file is deep, counted from the skill folder.
+skill_reaches_out(){
+  local sdir="$1" f rel depth out=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    grep -Iq . "$f" 2>/dev/null || continue   # skip binary and empty files
+    rel="${f#"$sdir"/}"
+    depth="$(printf '%s' "$rel" | tr -cd '/' | wc -c | tr -d ' ')"
+    if grep -qE 'CLAUDE_PLUGIN_ROOT|<plugin-root>' "$f" || awk -v d="$depth" '
+        { s = $0
+          while (match(s, /(\.\.\/)+/)) {
+            pre = (RSTART > 1) ? substr(s, RSTART - 1, 1) : ""
+            # ".../x" and "a../x" are not a step up; only a bare ".." segment is.
+            if (pre !~ /[.A-Za-z0-9_]/ && RLENGTH / 3 > d) { found = 1; exit }
+            s = substr(s, RSTART + RLENGTH)
+          } }
+        END { exit found ? 0 : 1 }' "$f"; then
+      out="$out${f#"$ROOT"/} "
+    fi
+  done <<EOF
+$(find "$sdir" -type f 2>/dev/null | sort)
+EOF
+  printf '%s' "$out"
+}
+
 echo "== marketplace lint: $MANIFEST =="
 if [ ! -f "$MANIFEST" ]; then
   err "no .claude-plugin/marketplace.json"
@@ -107,6 +134,17 @@ while [ "$i" -lt "$count" ]; do
     [ -f "$dir/LICENSE" ] || err "$name: no LICENSE"
     # claude.ai refuses a plugin that ships bin/.
     [ ! -e "$dir/bin" ] || err "$name: ships bin/, which claude.ai refuses"
+
+    # A skill folder that only reads its own files can also be installed by hand
+    # (copied into ~/.claude/skills, or uploaded to claude.ai). Warned, not failed:
+    # the path check is a text match and cannot tell an example from a real path.
+    while IFS= read -r sk; do
+      [ -n "$sk" ] || continue
+      outside="$(skill_reaches_out "$(dirname "$sk")")"
+      [ -z "$outside" ] || warn "$name: skill '$(basename "$(dirname "$sk")")' reads files outside its own folder, so it will not work installed by hand: $outside"
+    done <<EOF
+$(find "$dir" -name SKILL.md -type f 2>/dev/null | sort)
+EOF
 
     stores="$(grep -rIlE "$STORE_RE" "$dir" 2>/dev/null | sed "s#^$ROOT/##" | tr '\n' ' ')"
     if [ "$class" = "claude-ai" ]; then

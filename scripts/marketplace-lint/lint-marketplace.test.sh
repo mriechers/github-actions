@@ -84,6 +84,32 @@ ai; echo 'run get-secret.sh KEY' > "$R/plugins/alpha/notes.md"; run "claude.ai p
 ai; echo 'see ~/Developer/x' > "$R/plugins/alpha/notes.md"; run "claude.ai plugin uses a home path" 1 "reaches outside its folder"
 ai; mkdir "$R/plugins/alpha/hooks"; run "claude.ai plugin with hooks warns" 0 "Cowork, not Chat"
 
+# A skill that reads outside its own folder cannot be installed by hand: warned.
+# runnot <label> <text>: lint passes and the text is absent.
+runnot(){
+  local label="$1" text="$2" out rc
+  out="$(LINT_OWNER=acme PATH="$NOCLAUDE" bash "$LINT" "$R" 2>&1)"; rc=$?
+  if [ "$rc" -eq 0 ] && ! grep -qF -- "$text" <<<"$out"; then pass=$((pass+1)); echo "ok   $label"
+  else fail=$((fail+1)); echo "FAIL $label (exit $rc, did not want '$text')"; printf '%s\n' "$out" | sed 's/^/     /'; fi
+}
+OUTSIDE="reads files outside its own folder"
+skill(){ build "$R"; mkdir -p "$R/plugins/alpha/do-thing/scripts" "$R/plugins/alpha/do-thing/references"; printf '%s\n' "$1" > "$R/plugins/alpha/do-thing/SKILL.md"; }
+skill 'Run scripts/go.sh, then read references/notes.md.'; runnot "self-contained skill is quiet" "$OUTSIDE"
+skill 'Run ../scripts/go.sh'; run "skill steps up from SKILL.md" 0 "skill 'do-thing' $OUTSIDE"
+skill 'Run <plugin-root>/scripts/go.sh'; run "skill names the plugin root" 0 "$OUTSIDE"
+# shellcheck disable=SC2016  # the literal variable name is the fixture
+skill 'Run ${CLAUDE_PLUGIN_ROOT}/scripts/go.sh'; run "skill names CLAUDE_PLUGIN_ROOT" 0 "$OUTSIDE"
+skill 'ok'
+# shellcheck disable=SC2016  # the literal $HERE is the fixture
+echo 'REF="$HERE/../references/notes.md"' > "$R/plugins/alpha/do-thing/scripts/go.sh"
+runnot "one step up from scripts/ stays inside" "$OUTSIDE"
+skill 'ok'
+# shellcheck disable=SC2016  # the literal $HERE is the fixture
+echo 'CFG="$HERE/../../shared.json"' > "$R/plugins/alpha/do-thing/scripts/go.sh"
+run "two steps up from scripts/ leaves" 0 "plugins/alpha/do-thing/scripts/go.sh"
+skill 'Credentials live in .../personal/oauth.json'; runnot "an ellipsis path is not a step up" "$OUTSIDE"
+skill 'ok'; echo 'Run ../x.sh' > "$R/plugins/alpha/notes.md"; runnot "a file outside any skill folder is not checked" "$OUTSIDE"
+
 # The validate step: a stub `claude` that fails, and the require flag with none.
 build "$R"
 out="$(LINT_OWNER=acme LINT_REQUIRE_CLAUDE=1 PATH="$NOCLAUDE" bash "$LINT" "$R" 2>&1)"; rc=$?
