@@ -99,10 +99,14 @@ skill 'Run ../scripts/go.sh'; run "skill steps up from SKILL.md" 0 "skill 'do-th
 skill 'Run <plugin-root>/scripts/go.sh'; run "skill names the plugin root" 0 "$OUTSIDE"
 # shellcheck disable=SC2016  # the literal variable name is the fixture
 skill 'Run ${CLAUDE_PLUGIN_ROOT}/scripts/go.sh'; run "skill names CLAUDE_PLUGIN_ROOT" 0 "$OUTSIDE"
+skill 'ok'
 # shellcheck disable=SC2016  # the literal $HERE is the fixture
-skill 'ok'; echo 'REF="$HERE/../references/notes.md"' > "$R/plugins/alpha/do-thing/scripts/go.sh"; runnot "one step up from scripts/ stays inside" "$OUTSIDE"
+echo 'REF="$HERE/../references/notes.md"' > "$R/plugins/alpha/do-thing/scripts/go.sh"
+runnot "one step up from scripts/ stays inside" "$OUTSIDE"
+skill 'ok'
 # shellcheck disable=SC2016  # the literal $HERE is the fixture
-skill 'ok'; echo 'CFG="$HERE/../../shared.json"' > "$R/plugins/alpha/do-thing/scripts/go.sh"; run "two steps up from scripts/ leaves" 0 "plugins/alpha/do-thing/scripts/go.sh"
+echo 'CFG="$HERE/../../shared.json"' > "$R/plugins/alpha/do-thing/scripts/go.sh"
+run "two steps up from scripts/ leaves" 0 "plugins/alpha/do-thing/scripts/go.sh"
 skill 'Credentials live in .../personal/oauth.json'; runnot "an ellipsis path is not a step up" "$OUTSIDE"
 skill 'ok'; echo 'Run ../x.sh' > "$R/plugins/alpha/notes.md"; runnot "a file outside any skill folder is not checked" "$OUTSIDE"
 
