@@ -153,10 +153,10 @@ push-back count feeds the guardrail (see below).
 - `git push`.
 
 ### 6. Re-trigger and reply
-- **The review Action is label-triggered, and on demand.** It runs when the
-  `claude-review` label is added to the PR. It does not run when a PR is opened, and
-  a push does not re-run it. To request a review, or another one after a push, remove
-  the label if it is there and add it back:
+- **The review Action runs once on its own, then by label.** It reviews a PR when it
+  opens, is reopened or leaves draft. A push does not re-run it. To request another
+  review after a push (or one on a draft), remove the label if it is there and add it
+  back:
   `gh pr edit <n> --repo <r> --remove-label claude-review` then
   `gh pr edit <n> --repo <r> --add-label claude-review`. Adding a label that is
   already present fires no event.
@@ -164,8 +164,8 @@ push-back count feeds the guardrail (see below).
   which has push access and never updates the `review:*` label (see GOTCHAS.md).
 - Post a short reply that lists what you fixed (with the commit SHA) and what you
   pushed back on and why. That comment is the paper trail the next round reads.
-- Review locally first. A hosted review costs Actions minutes and is worth requesting
-  when a PR deserves a second read, not on every round.
+- Review locally first. A hosted re-review costs Actions minutes and is worth
+  requesting when a round changed something a reviewer should see, not on every push.
 
 ### 7. Wait for the re-review
 The review job takes ~2–3 min. Under `/loop`, end the turn (schedule the heartbeat);

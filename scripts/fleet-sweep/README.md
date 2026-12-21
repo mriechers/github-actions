@@ -6,7 +6,7 @@ caller stubs into every in-scope repo across the fleet:
 | Stub | Calls | Purpose |
 |---|---|---|
 | `claude.yml` | `claude-interactive.yml` | the `@claude` handler |
-| `claude-code-review.yml` | `claude-review.yml` | the reviewer, on demand by label |
+| `claude-code-review.yml` | `claude-review.yml` | the reviewer: once on open, again by label |
 | `floor.yml` | `floor.yml` | Tier 0 CI floor — gitleaks scan of the commits a change adds |
 
 Moved here from `the-lodge/scripts/claude-workflow-migration/` on 2026-09-02.
