@@ -276,6 +276,32 @@ class TestNotReviewedCheck(unittest.TestCase):
         self.assertFalse(review_publish.NOT_REVIEWED_TITLE.startswith("Review:"))
 
 
+class TestNotReviewedWorkflowCheck(unittest.TestCase):
+    def test_payload_is_a_neutral_check_naming_the_file(self):
+        path = ".github/workflows/claude-code-review.yml"
+        check = review_publish.build_not_reviewed_workflow_check("abc123", path)
+        self.assertEqual(check["name"], review_publish.CHECK_NAME)
+        self.assertEqual(check["head_sha"], "abc123")
+        self.assertEqual(check["status"], "completed")
+        self.assertEqual(check["conclusion"], "neutral")
+        self.assertEqual(check["output"]["title"],
+                         review_publish.NOT_REVIEWED_WORKFLOW_TITLE)
+        self.assertIn(path, check["output"]["summary"])
+
+    def test_title_is_distinct_from_every_review_title(self):
+        self.assertFalse(
+            review_publish.NOT_REVIEWED_WORKFLOW_TITLE.startswith("Review:"))
+
+    def test_does_not_block_a_later_real_review(self):
+        # A sweep PR is skipped while it changes the workflow; once it is
+        # merged or relabelled on an unchanged head, a real run must publish.
+        publish, reason = decide_eligibility(
+            [{"name": review_publish.CHECK_NAME, "status": "completed",
+              "output": {"title": review_publish.NOT_REVIEWED_WORKFLOW_TITLE}}] * 5)
+        self.assertTrue(publish)
+        self.assertEqual(reason, "no completed review check for this head")
+
+
 class TestWorkflowConsistency(unittest.TestCase):
     """Backstop: while any label/verdict strings remain inlined in
     claude-review.yml, they must agree with the canonical definitions."""

@@ -1,11 +1,11 @@
 name: Claude Code Review
 
-# Automatic once: a review runs when a pull request opens, is reopened, or
-# leaves draft. A push does not re-run it. To review again after a push, remove
-# the `claude-review` label and add it back; the label also reviews a draft.
+# On demand until the re-pin: this caller still calls the reusable at e38512b,
+# which has neither the draft filter nor the workflow-change gate. The re-pin
+# switches it to the stub's automatic triggers together with the new SHA.
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review, labeled]
+    types: [labeled]
 
 jobs:
   review:

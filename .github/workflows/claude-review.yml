@@ -202,8 +202,8 @@ jobs:
         # claude-code-action refuses to run unless the calling workflow file is
         # identical to the default branch's, so a PR that edits it (every fleet
         # sweep PR, now that review runs on open) would always fail. Detect that
-        # here and skip with a notice instead of a red check. Review such a PR
-        # locally (/code-review), or by label once it has merged.
+        # here and post a neutral "not reviewed" check instead (as the Dependabot
+        # path does, #53), so nobody reads a green job as a clean review.
         id: workflow-gate
         if: >-
           steps.publication-eligibility.outputs.publish == 'true' &&
@@ -211,6 +211,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token-context.outputs.app_backed == 'true' && steps.app-token.outputs.token || github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # In a reusable workflow this names the caller: owner/repo/<path>@<ref>.
           WORKFLOW_REF: ${{ github.workflow_ref }}
         run: |
@@ -219,7 +220,12 @@ jobs:
           changed="$(gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --name-only || true)"
           if grep -qxF "$path" <<<"$changed"; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Claude review skipped::This pull request changes ${path}. The review action only runs once that file matches the default branch, so review this PR locally or by label after merge."
+            WORKFLOW_PATH="$path" python3 .protocol/scripts/review_publish.py not-reviewed-workflow
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/check-runs" \
+              --input claude-review-check.json >/dev/null \
+              || echo "::warning::could not post the not-reviewed check"
+            rm -f claude-review-check.json
+            echo "::notice title=Claude review skipped::This pull request changes ${path}. The review action only runs once that file matches the default branch, so review this PR locally (/code-review)."
             {
               echo "### Claude review: skipped"
               echo "This pull request changes \`${path}\`, the workflow that runs the review. claude-code-action only runs once that file matches the default branch."
