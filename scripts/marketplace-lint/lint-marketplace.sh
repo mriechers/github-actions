@@ -23,6 +23,8 @@ errors=0
 warnings=0
 err(){ printf '  [ERROR] %s\n' "$1"; errors=$((errors+1)); }
 warn(){ printf '  [WARN]  %s\n' "$1"; warnings=$((warnings+1)); }
+# A note is printed and not counted: it makes a standing exemption visible on every run.
+note(){ printf '  [NOTE]  %s\n' "$1"; }
 
 BANNER_AI='🌐 CLAUDE.AI + CODE'
 BANNER_CODE='💻 CODE ONLY'
@@ -151,8 +153,21 @@ EOF
       # A claude.ai plugin has only connectors and its own folder to work with.
       [ -z "$stores" ] || err "$name: 🌐 plugin names a credential store: $stores"
       # shellcheck disable=SC2016  # a literal $HOME is what we are looking for
-      paths="$(grep -rIlE '(^|[^A-Za-z0-9_])(~|\$HOME)/|/Users/[A-Za-z]' "$dir" 2>/dev/null | sed "s#^$ROOT/##" | tr '\n' ' ')"
+      hits="$(grep -rIlE '(^|[^A-Za-z0-9_])(~|\$HOME)/|/Users/[A-Za-z]' "$dir" 2>/dev/null | sed "s#^$ROOT/##")"
+      # One exemption: the standard debug-report skill, at the plugin's top level,
+      # reads session and plugin records under the home folder by design. Its
+      # files are left out of this rule only, and the lint says so each time.
+      dr="${dir#"$ROOT"/}/debug-report/"
+      exempt=""
+      if [ -f "$dir/debug-report/SKILL.md" ]; then
+        # Plugin names are lowercase letters, digits and hyphens, so only the dots need escaping.
+        dr_re="^$(printf '%s' "$dr" | sed 's/[.]/\\&/g')"
+        exempt="$(grep -E -- "$dr_re" <<<"$hits" | tr '\n' ' ')"
+        hits="$(grep -vE -- "$dr_re" <<<"$hits")"
+      fi
+      paths="$(printf '%s' "$hits" | tr '\n' ' ')"
       [ -z "$paths" ] || err "$name: 🌐 plugin reaches outside its folder (home or absolute path): $paths"
+      [ -z "$exempt" ] || note "$name: debug-report is exempt from the outside-its-folder rule (it reads session records under the home folder): $exempt"
       case "$desc" in
         *"Cowork, not Chat"*) ;;
         *) if [ -d "$dir/agents" ] || [ -d "$dir/hooks" ] || [ -f "$dir/.mcp.json" ]; then

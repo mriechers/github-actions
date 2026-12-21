@@ -84,6 +84,18 @@ ai; echo 'run get-secret.sh KEY' > "$R/plugins/alpha/notes.md"; run "claude.ai p
 ai; echo 'see ~/Developer/x' > "$R/plugins/alpha/notes.md"; run "claude.ai plugin uses a home path" 1 "reaches outside its folder"
 ai; mkdir "$R/plugins/alpha/hooks"; run "claude.ai plugin with hooks warns" 0 "Cowork, not Chat"
 
+# The one exemption: the standard debug-report skill at the plugin's top level.
+# It passes, and the lint names the exemption every time.
+dr(){ ai; mkdir -p "$R/plugins/alpha/debug-report/scripts"; echo ok > "$R/plugins/alpha/debug-report/SKILL.md"; echo '# reads ~/.claude/projects' > "$R/plugins/alpha/debug-report/scripts/collect.py"; }
+dr; run "debug-report home path is exempt, and said so" 0 "[NOTE]  alpha: debug-report is exempt"
+dr; run "the exemption names the file" 0 "plugins/alpha/debug-report/scripts/collect.py"
+dr; echo 'see ~/Developer/x' > "$R/plugins/alpha/notes.md"; run "a home path beside debug-report still fails" 1 "home or absolute path): plugins/alpha/notes.md"
+ai; mkdir -p "$R/plugins/alpha/debug-report"; echo 'see ~/x' > "$R/plugins/alpha/debug-report/notes.md"; run "a debug-report folder with no skill is not exempt" 1 "reaches outside its folder"
+ai; mkdir -p "$R/plugins/alpha/other/debug-report"; echo ok > "$R/plugins/alpha/other/debug-report/SKILL.md"; echo 'see ~/x' > "$R/plugins/alpha/other/debug-report/a.md"; run "a nested debug-report is not exempt" 1 "reaches outside its folder"
+ai; mkdir -p "$R/plugins/alpha/debug-report-extra"; echo ok > "$R/plugins/alpha/debug-report-extra/SKILL.md"; echo 'see ~/x' > "$R/plugins/alpha/debug-report-extra/a.md"; run "a lookalike folder name is not exempt" 1 "reaches outside its folder"
+# The only warning left is the skipped `claude plugin validate`.
+dr; runnot_note(){ local out; out="$(LINT_OWNER=acme PATH="$NOCLAUDE" bash "$LINT" "$R" 2>&1)"; if grep -q ' 1 warning' <<<"$out"; then pass=$((pass+1)); echo "ok   the note is not counted as a warning"; else fail=$((fail+1)); echo "FAIL the note is not counted as a warning"; printf '%s\n' "$out" | sed 's/^/     /'; fi; }; runnot_note
+
 # A skill that reads outside its own folder cannot be installed by hand: warned.
 # runnot <label> <text>: lint passes and the text is absent.
 runnot(){
