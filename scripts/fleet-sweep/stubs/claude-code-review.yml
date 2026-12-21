@@ -15,7 +15,7 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
-    uses: mriechers/github-actions/.github/workflows/claude-review.yml@e38512b2f3e573d63352cc712fd8dcc7b5212f38 # v1
+    uses: mriechers/github-actions/.github/workflows/claude-review.yml@43276390a426db8f0af0ea787841ad8ce8097dab # v1
     with:
       github_app_id: ${{ vars.REVIEW_APP_ID }}
       review_label: claude-review
