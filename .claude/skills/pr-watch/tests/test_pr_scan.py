@@ -5,6 +5,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from pr_scan import (  # noqa: E402
+    hosted_state,
     format_marker,
     parse_last_reviewed_sha,
     is_opted_out,
@@ -214,3 +215,31 @@ class TestResolveOwners(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestHostedState(unittest.TestCase):
+    from datetime import datetime as _dt, timezone as _tz
+    NOW = _dt(2026, 12, 21, 20, 0, tzinfo=_tz.utc)
+
+    def _pr(self, labels=(), created="2026-12-21T19:00:00Z"):
+        return {"labels": [{"name": n} for n in labels], "createdAt": created}
+
+    def test_verdict_label_is_ruled(self):
+        for label in ("review:approved", "review:blocker", "review:nits",
+                      "review:inconclusive", "Review:Approved"):
+            self.assertEqual(hosted_state(self._pr([label]), self.NOW), "ruled", label)
+
+    def test_no_verdict_inside_grace_is_pending(self):
+        pr = self._pr(created="2026-12-21T19:50:00Z")  # 10 minutes ago
+        self.assertEqual(hosted_state(pr, self.NOW), "pending")
+
+    def test_no_verdict_after_grace_is_missed(self):
+        pr = self._pr(created="2026-12-21T19:30:00Z")  # 30 minutes ago
+        self.assertEqual(hosted_state(pr, self.NOW), "missed")
+
+    def test_awaiting_labels_are_not_a_verdict(self):
+        pr = self._pr(["review:new", "review:re-review"], created="2026-12-21T19:00:00Z")
+        self.assertEqual(hosted_state(pr, self.NOW), "missed")
+
+    def test_missing_created_at_is_missed(self):
+        self.assertEqual(hosted_state({"labels": []}, self.NOW), "missed")

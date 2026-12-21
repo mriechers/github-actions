@@ -1,9 +1,8 @@
 name: Claude Code Review
 
-# On demand: a review runs when the `claude-review` label is added to a pull
-# request, not when one is opened. Review locally first (`/code-review`) and
-# add the label when a pull request deserves a second read. To review again
-# after a push, remove the label and add it back.
+# On demand until the re-pin: this caller still calls the reusable at e38512b,
+# which has neither the draft filter nor the workflow-change gate. The re-pin
+# switches it to the stub's automatic triggers together with the new SHA.
 on:
   pull_request:
     types: [labeled]

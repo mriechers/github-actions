@@ -10,12 +10,17 @@ import json
 import re
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 
 import pr_record
 
 MARKER_RE = re.compile(r"<!--\s*pr-watch:\s*sha=([0-9a-fA-F]{7,40})\s*-->")
 OPTOUT_LABELS = {"no-pr-watch"}
 BOT_LOGINS = {"github-actions[bot]", "claude[bot]", "claude"}
+# The hosted review runs on PR open and owns the first review. A review:* label
+# from this set means it has ruled. The grace outlasts its 15-minute job timeout.
+HOSTED_VERDICTS = {"review:blocker", "review:nits", "review:approved", "review:inconclusive"}
+HOSTED_GRACE = timedelta(minutes=20)
 DEFAULT_OWNERS = ["mriechers", "public-media-work", "Wonder-Cabinet-Productions"]
 
 
@@ -70,6 +75,22 @@ def has_agent_feedback(comments, reviews, bot_logins=BOT_LOGINS) -> bool:
     return False
 
 
+def hosted_state(pr, now=None) -> str:
+    """Where the hosted first review stands: "ruled" (it set a verdict label),
+    "pending" (no verdict yet, still inside the grace), or "missed" (no verdict
+    after the grace, so it did not run: no Actions minutes, no token, a draft)."""
+    names = {(lbl.get("name") or "").lower() for lbl in pr.get("labels", [])}
+    if names & HOSTED_VERDICTS:
+        return "ruled"
+    created = pr.get("createdAt")
+    if created:
+        now = now or datetime.now(timezone.utc)
+        opened = datetime.fromisoformat(created.replace("Z", "+00:00"))
+        if now - opened < HOSTED_GRACE:
+            return "pending"
+    return "missed"
+
+
 def needs_attention(pr) -> bool:
     """A backlog PR needs attention when it is not a draft, not opted out,
     and has no agent feedback yet."""
@@ -103,6 +124,7 @@ def enrich(pr, detail) -> dict:
         "is_draft": bool(pr.get("isDraft")),
         "opted_out": is_opted_out(pr),
         "needs_attention": needs_attention(flag_input),
+        "hosted": hosted_state(pr),
         "state": detail.get("state"),
         "created_at": pr.get("createdAt"),
         "updated_at": pr.get("updatedAt"),

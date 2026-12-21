@@ -1,11 +1,11 @@
 ---
 name: pr-watch
 description: >
-  The default PR reviewer. Scans open PRs across your GitHub orgs, run by hand or on a
-  cron, and spawns one persistent Sonnet reviewer teammate per PR to post feedback, then
-  messages the authoring agent. The hosted claude-code-action review runs only when the
-  `claude-review` label is added. Triggers on "pr watch", "watch my PRs", "review
-  incoming PRs".
+  The follow-up PR reviewer. The hosted claude-code-action review owns each PR's first
+  review (it runs on open); this scans open PRs across your GitHub orgs, run by hand or on
+  a cron, and re-reviews after pushes, or first-reviews a PR the hosted review missed,
+  with one persistent Sonnet reviewer teammate per PR, then messages the authoring agent.
+  Triggers on "pr watch", "watch my PRs", "review incoming PRs".
 ---
 
 # PR Watch — local reviewer
@@ -15,10 +15,13 @@ open PRs and dispatches each to a persistent **Sonnet reviewer teammate** that p
 feedback, then messages the authoring agent session when it can identify one (§ Author
 messaging). One invocation is one pass — it does not schedule itself.
 
-> **This is the default reviewer.** Since the 2026-11-24 e38512b fleet sweep, the hosted
-> `claude-review.yml` (through the `mriechers-pr-reviewer` App) runs **only when the
-> `claude-review` label is added**, not on PR open. Use that label when you want the hosted
-> read as well. pr-watch and `/ship-pr` never call each other. They take turns through
+> **The hosted review goes first; this reviews after.** The hosted `claude-review.yml`
+> (through the `mriechers-pr-reviewer` App) reviews each PR once when it opens, is
+> reopened or leaves draft (github-actions#112). It does not re-review a push. pr-watch
+> covers the rest: re-reviews when the head moves, and a first review only when the hosted
+> one never ruled (`hosted == "missed"`, e.g. an org out of Actions minutes). One
+> automatic first reviewer per PR keeps the single `review:*` label from being raced.
+> pr-watch and `/ship-pr` never call each other. They take turns through
 > the PR itself (a push moves the head SHA → the Leader notices → the teammate
 > re-reviews), and, when the author is known, through agent messages (§ Author
 > messaging).
@@ -180,9 +183,15 @@ does not.
    drops the field would silently snap back to the default voice mid-thread.
    - `action == "new"` → decide whether to **adopt** (first-review) this PR:
      1. **Skip if `is_draft` or `opted_out`** — never first-review a draft or a
-        `no-pr-watch` PR. Do **not** gate on `needs_attention` here: a PR the Action
-        already reviewed still gets a pr-watch review: the hosted review is label-only
-        now and doesn't re-review new commits on its own.
+        `no-pr-watch` PR.
+     1a. **Leave the first review to the hosted Action.** Read the record's `hosted`
+        field (`pr_scan.hosted_state`): `ruled` (it set a `review:*` verdict) → **skip**,
+        the first review is done; `pending` (no verdict, opened under 20 minutes ago) →
+        **skip this pass**, the PR stays `new` and comes back next pass; `missed` (no
+        verdict after 20 minutes: no minutes, no token, the run failed) → continue below
+        and adopt as the fallback. Known gap: a PR that leaves draft long after it opened
+        reads `missed` at once, while the hosted review is still running on
+        `ready_for_review`; if both post, the later verdict wins the label.
      2. **If the PR is already in the roster**, a teammate is in-flight. If that teammate
         is still alive, **skip** — do not spawn a second (prevents a duplicate review in
         the window before the first comment/marker lands). If the roster entry exists but
@@ -358,8 +367,9 @@ Report the current cycle without changing anything — post nothing to GitHub:
 
 ## When to use / not
 
-- **Use:** as the standing reviewer for an owner scope, on a cron or by hand. Add the
-  `claude-review` label to a PR when you also want the hosted read.
+- **Use:** as the standing follow-up reviewer for an owner scope, on a cron or by hand:
+  re-reviews after pushes, and first reviews the hosted Action missed. To have the hosted
+  Action review again, remove and re-add the `claude-review` label.
 - **Not because CI is unavailable.** That premise was measured false: 777 private Actions
   minutes against a 3,000/month allowance, never once exhausted. What actually stopped on
   2026-08-05 was Copilot's AI credits, which is a different product. **Exception, from
@@ -390,8 +400,8 @@ Without those, run the **inline** equivalent — same behavior, no teammates:
    `prompts/reviewer.md` § Voice — including its invariants.
 4. Re-run when you want another pass. A fixed-interval cron is fine (see § Typical use).
    Don't add a **second** unattended writer: one scheduled pr-watch per owner scope.
-   If the hosted review is also on a PR (`claude-review` label), two automatic reviewers
-   are posting to it. Pick one.
+   The hosted review owns the first review: for a `new` record, adopt only when `hosted`
+   is `missed` (see step 1a above), so two automatic reviewers never race one PR.
 
 Dedup, backlog flagging, and the marker contract are identical across harnesses because
 they live in `pr_scan.py` and the PR thread, not in any agent runtime. Per

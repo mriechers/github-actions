@@ -45,15 +45,18 @@ on:
 jobs:
   claude-review:
     # Callers choose the event trigger, but this reusable accepts only the review
-    # lifecycle events and its configured manual label. The fleet stub listens
-    # for `labeled` alone, so reviews there are on demand; a caller that also
-    # listens for `opened` gets an automatic review.
+    # lifecycle events and its configured manual label. The fleet stub listens for
+    # all of them: one automatic review when a pull request opens (or leaves
+    # draft), and the label for another after a push. Drafts are skipped unless
+    # someone adds the label.
     if: >-
       github.event_name == 'pull_request' &&
       (
-        github.event.action == 'opened' ||
+        (
+          (github.event.action == 'opened' || github.event.action == 'reopened') &&
+          github.event.pull_request.draft != true
+        ) ||
         github.event.action == 'ready_for_review' ||
-        github.event.action == 'reopened' ||
         (github.event.action == 'labeled' && github.event.label.name == inputs.review_label)
       ) &&
       github.event.pull_request.head.repo.fork != true
@@ -195,6 +198,42 @@ jobs:
           echo "::error::No CLAUDE_CODE_OAUTH_TOKEN reached claude-review, so no review ran. Set the repository secret CLAUDE_CODE_OAUTH_TOKEN."
           exit 1
 
+      - name: Skip when this pull request changes the review workflow
+        # claude-code-action refuses to run unless the calling workflow file is
+        # identical to the default branch's, so a PR that edits it (every fleet
+        # sweep PR, now that review runs on open) would always fail. Detect that
+        # here and post a neutral "not reviewed" check instead (as the Dependabot
+        # path does, #53), so nobody reads a green job as a clean review.
+        id: workflow-gate
+        if: >-
+          steps.publication-eligibility.outputs.publish == 'true' &&
+          steps.review-context.outputs.claude_configured == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token-context.outputs.app_backed == 'true' && steps.app-token.outputs.token || github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # In a reusable workflow this names the caller: owner/repo/<path>@<ref>.
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          path="${WORKFLOW_REF#*/*/}"; path="${path%@*}"
+          # No diff (too large, API error): fall through and let the action decide.
+          changed="$(gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --name-only || true)"
+          if grep -qxF "$path" <<<"$changed"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            WORKFLOW_PATH="$path" python3 .protocol/scripts/review_publish.py not-reviewed-workflow
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/check-runs" \
+              --input claude-review-check.json >/dev/null \
+              || echo "::warning::could not post the not-reviewed check"
+            rm -f claude-review-check.json
+            echo "::notice title=Claude review skipped::This pull request changes ${path}. The review action only runs once that file matches the default branch, so review this PR locally (/code-review)."
+            {
+              echo "### Claude review: skipped"
+              echo "This pull request changes \`${path}\`, the workflow that runs the review. claude-code-action only runs once that file matches the default branch."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Materialise PR diff for the reviewer
         # The checkout above is depth 1: a lone merge commit with neither base
         # nor head in the object store, and the reviewer's sandbox has no `gh`.
@@ -203,7 +242,8 @@ jobs:
         # here, deterministically, and hand the agent a file.
         if: >-
           steps.publication-eligibility.outputs.publish == 'true' &&
-          steps.review-context.outputs.claude_configured == 'true'
+          steps.review-context.outputs.claude_configured == 'true' &&
+          steps.workflow-gate.outputs.changed != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token-context.outputs.app_backed == 'true' && steps.app-token.outputs.token || github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -230,7 +270,8 @@ jobs:
         id: claude-review
         if: >-
           steps.publication-eligibility.outputs.publish == 'true' &&
-          steps.review-context.outputs.claude_configured == 'true'
+          steps.review-context.outputs.claude_configured == 'true' &&
+          steps.workflow-gate.outputs.changed != 'true'
         uses: anthropics/claude-code-action@v1
         env:
           # A successfully minted App token takes precedence, so all gh calls
@@ -291,7 +332,8 @@ jobs:
         id: review-result
         if: >-
           steps.publication-eligibility.outputs.publish == 'true' &&
-          steps.review-context.outputs.claude_configured == 'true'
+          steps.review-context.outputs.claude_configured == 'true' &&
+          steps.workflow-gate.outputs.changed != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token-context.outputs.app_backed == 'true' && steps.app-token.outputs.token || github.token }}
           STRUCTURED_OUTPUT: ${{ steps.claude-review.outputs.structured_output }}
@@ -309,7 +351,8 @@ jobs:
         if: >-
           steps.review-context.outputs.mode == 'publish' &&
           steps.publication-eligibility.outputs.publish == 'true' &&
-          steps.review-context.outputs.claude_configured == 'true'
+          steps.review-context.outputs.claude_configured == 'true' &&
+          steps.workflow-gate.outputs.changed != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token-context.outputs.app_backed == 'true' && steps.app-token.outputs.token || github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -340,9 +383,11 @@ jobs:
     if: >-
       github.event_name == 'pull_request' &&
       (
-        github.event.action == 'opened' ||
+        (
+          (github.event.action == 'opened' || github.event.action == 'reopened') &&
+          github.event.pull_request.draft != true
+        ) ||
         github.event.action == 'ready_for_review' ||
-        github.event.action == 'reopened' ||
         (github.event.action == 'labeled' && github.event.label.name == inputs.review_label)
       ) &&
       github.event.pull_request.head.repo.fork == true

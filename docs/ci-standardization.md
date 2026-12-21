@@ -195,4 +195,4 @@ Existing repos get migrated according to the rollout plan (`planning/ci-standard
 
 - `README.md` — the reusables this repo hosts, consuming them, and releasing (SHA-pinned)
 - `scripts/fleet-sweep/` — propagation to the fleet
-- `.github/workflows/claude-review.yml` — the Claude Code Action review reusable (on demand: runs when the `claude-review` label is added)
+- `.github/workflows/claude-review.yml` — the Claude Code Action review reusable (once when a PR opens or leaves draft; again when the `claude-review` label is added)

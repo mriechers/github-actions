@@ -34,8 +34,9 @@ Consumers pin a **full commit SHA** (with a `# v1` comment), never the moving ta
   Sonnet. Do not pin a dated model id.
 - `claude-review.yml` guards `labeled` events against `inputs.review_label`; every
   other trigger it accepts always runs. Preserve that shape when touching the `if:`.
-  The fleet stub listens for `labeled` only, so review is on demand: it runs when
-  the `claude-review` label is added, not when a pull request opens.
+  The fleet stub listens for `opened`, `reopened`, `ready_for_review` and `labeled`:
+  one automatic review per pull request, the label for another after a push.
+  Automatic events skip drafts; the label does not.
 - `floor.yml` scans the commits a change adds, not all history, and its stub runs
   on pull requests and default-branch pushes only. A check that fails whatever you
   push gets ignored; keep the floor failing only for what the change itself adds.
