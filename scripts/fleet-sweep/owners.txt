@@ -6,6 +6,6 @@
 # Listing owners instead of repos makes a new repo enrolled by default.
 mriechers
 Wonder-Cabinet-Productions
-public-media-work
+pbswi-digital
 mark-support
 wpr-ttbook

@@ -21,7 +21,7 @@ BOT_LOGINS = {"github-actions[bot]", "claude[bot]", "claude"}
 # from this set means it has ruled. The grace outlasts its 15-minute job timeout.
 HOSTED_VERDICTS = {"review:blocker", "review:nits", "review:approved", "review:inconclusive"}
 HOSTED_GRACE = timedelta(minutes=20)
-DEFAULT_OWNERS = ["mriechers", "public-media-work", "Wonder-Cabinet-Productions"]
+DEFAULT_OWNERS = ["mriechers", "pbswi-digital", "Wonder-Cabinet-Productions"]
 
 
 def format_marker(sha: str) -> str:

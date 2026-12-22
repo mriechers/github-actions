@@ -204,7 +204,7 @@ class TestSearchArgs(unittest.TestCase):
 class TestResolveOwners(unittest.TestCase):
     def test_empty_falls_back_to_defaults(self):
         self.assertEqual(resolve_owners(""),
-                         ["mriechers", "public-media-work", "Wonder-Cabinet-Productions"])
+                         ["mriechers", "pbswi-digital", "Wonder-Cabinet-Productions"])
 
     def test_parses_and_strips(self):
         self.assertEqual(resolve_owners("a, b ,c"), ["a", "b", "c"])
