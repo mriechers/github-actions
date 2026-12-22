@@ -9,6 +9,7 @@
   ],
   "skills": [
     "./.claude/skills/ship-pr",
-    "./.claude/skills/pr-watch"
+    "./.claude/skills/pr-watch",
+    "./.claude/skills/debug-report"
   ]
 }
