@@ -71,7 +71,7 @@ if printf '%s\n' "$secrets" | grep -qxF "$SECRET"; then has_secret=1; else has_s
 # Read the name from the stub so it cannot drift from what the workflow listens for.
 LABEL=$(sed -nE 's/^[[:space:]]*review_label:[[:space:]]*([^[:space:]#]+).*/\1/p' "$DIR/stubs/claude-code-review.yml" | head -1)
 LABEL_COLOR="1f6feb"
-LABEL_DESC="Escalate this PR to an agent for a deeper review pass"
+LABEL_DESC="Requests a Claude review. To review again, remove it and add it back"
 has_label=1
 if [ -n "$LABEL" ]; then
   # An exact lookup, not a search: no pipe. Only a 404 means absent — an auth,

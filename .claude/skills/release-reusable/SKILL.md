@@ -1,6 +1,6 @@
 ---
 name: release-reusable
-description: Walk the release of a change to this repo's reusable workflows — commit, optionally move the v1 tag, re-pin the three fleet stubs, preview the sweep, and hand the fleet write off to Mark.
+description: Walk the release of a change to this repo's reusable workflows — commit, optionally move the v1 tag, re-pin the three fleet stubs, preview the sweep, and hand the fleet write off to the operator.
 disable-model-invocation: true
 ---
 
@@ -40,7 +40,7 @@ git tag -f v1 && git push -f origin v1
 ## 3. Re-pin the fleet stubs
 
 All three stubs live **in this repo** at `scripts/fleet-sweep/stubs/` (moved from
-the-lodge 2026-09-02):
+a private repo 2026-09-02):
 
 - `claude-code-review.yml` → pins `.github/workflows/claude-review.yml@<SHA>  # v1`
 - `claude.yml` → pins `.github/workflows/claude-interactive.yml@<SHA>  # v1`
@@ -77,7 +77,7 @@ Read the preview and report: which repos will be updated, which skip (already on
 target SHA), and anything unexpected.
 
 **Then stop.** The real sweep is a fleet write across many repos and the classifier
-blocks agent fleet writes. Ask Mark to run it via `!`:
+blocks agent fleet writes. Ask the operator to run it via `!`:
 
 ```
 ! cd ~/Developer/github-actions && ./scripts/fleet-sweep/sweep.sh
@@ -87,7 +87,7 @@ Do not run it, wrap it, or work around the classifier.
 
 ## 5. Confirm propagation
 
-After Mark's sweep completes, re-run the audit to confirm every in-scope repo points at
+After the operator's sweep completes, re-run the audit to confirm every in-scope repo points at
 the new SHA:
 
 ```bash

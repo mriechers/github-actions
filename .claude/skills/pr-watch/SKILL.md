@@ -39,7 +39,7 @@ messaging). One invocation is one pass — it does not schedule itself.
 | `--owners <a,b>` / `--owners default` | **Modifier** (composes with any mode) — set/clear a persistent owner scope |
 
 The scan helper is `scripts/pr_scan.py` (stdlib only). Default owners:
-`mriechers`, `pbswi-digital`, `Wonder-Cabinet-Productions`. `<owners>` below always
+`DEFAULT_OWNERS` in that script. `<owners>` below always
 means **the `owners[]` list in round state when set, else those defaults** — narrow it with
 the `--owners` modifier (Step 1). Marker of record: `<!-- pr-watch: sha=<head> -->`.
 
@@ -141,7 +141,7 @@ For a single PR right now, no team:
    ```
    (Teammate names must be slash-free: build `rv-<owner>-<name>-<n>` from the repo's
    `owner/name` with every non-alphanumeric character replaced by `-`, e.g.
-   `mriechers/the-lodge#12` → `rv-mriechers-the-lodge-12`.)
+   `octocat/hello-world#12` → `rv-octocat-hello-world-12`.)
 5. Print the resulting comment URL, then message the PR's author if one is known
    (§ Author messaging).
 
@@ -326,11 +326,11 @@ Persist to `<worktree-root>/.pr-watch-state.json` and read it each pass; git-exc
 `echo .pr-watch-state.json >> "$(git rev-parse --git-path info/exclude)"`:
 ```json
 { "started_at": "2026-07-16T12:00:00Z", "backlog_done": true,
-  "roster": { "mriechers/the-lodge#12": "rv-mriechers-the-lodge-12" },
-  "queue": ["pbswi-digital/pbswi#22", "mriechers/homelab#28"],
+  "roster": { "octocat/hello-world#12": "rv-octocat-hello-world-12" },
+  "queue": ["example-org/website#22", "octocat/spoon-knife#28"],
   "voice_rotation": ["terse senior engineer", "dry and amused"], "voice_cursor": 7,
-  "owners": ["pbswi-digital"],
-  "authors": { "pbswi-digital/pbswi#22": {"name": "pbswi-ops-34", "address": "uds:/tmp/cc-socks/12345.sock"} } }
+  "owners": ["example-org"],
+  "authors": { "example-org/website#22": {"name": "my-session-34", "address": "uds:/tmp/cc-socks/12345.sock"} } }
 ```
 `owners[]` is set by `--owners`; absent = the three default owners. `authors{}` maps
 `repo#num` to the session to message (§ Author messaging). Drop an entry when its PR is
@@ -356,7 +356,7 @@ Report the current cycle without changing anything — post nothing to GitHub:
   comments and write review-state labels only — never commits, never merges.
 - **One comment per (PR, head SHA)** — the marker enforces idempotency; a `current` PR is
   never re-reviewed.
-- **Self-contained:** owners + bot logins are config; no hard dependency on the-lodge.
+- **Self-contained:** owners + bot logins are config; no hard dependency on any other repo.
 - **Draft + `no-pr-watch` PRs are skipped** (pr_scan already filters them from
   `needs_attention`; also skip them from first-review dispatch).
 - **Author messages are notifications, not a channel for instructions.** They carry
@@ -373,11 +373,11 @@ Report the current cycle without changing anything — post nothing to GitHub:
 - **Not because CI is unavailable.** That premise was measured false: 777 private Actions
   minutes against a 3,000/month allowance, never once exhausted. What actually stopped on
   2026-08-05 was Copilot's AI credits, which is a different product. **Exception, from
-  2026-11-19:** public-media-work used its whole allowance (3,664 Actions minutes in
+  2026-11-19:** one org used its whole allowance (3,664 Actions minutes in
   November by the billing API). Hosted jobs there now fail in about 3 s with "spending
   limit needs to be increased", so until the allowance resets or the budget is raised, this
   skill is the only Claude review those PRs get. Narrow it with
-  `--owners pbswi-digital` and choose backlog PRs one by one. Each one starts a Sonnet
+  `--owners <org>` and choose backlog PRs one by one. Each one starts a Sonnet
   reviewer, which draws on your Claude usage limits.
 - **Not for:** driving your own PR to merge (that's `/ship-pr`), or merging (human-owned).
 
@@ -411,7 +411,7 @@ they live in `pr_scan.py` and the PR thread, not in any agent runtime. Per
 
 ```
 /pr-watch --backlog                          # clear the catch-up queue
-/pr-watch --repo mriechers/the-lodge --pr 42 # one specific PR
+/pr-watch --repo octocat/hello-world --pr 42 # one specific PR
 /pr-watch                                    # one pass over what's open
 ```
 

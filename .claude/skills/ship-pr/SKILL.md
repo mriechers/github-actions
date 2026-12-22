@@ -204,7 +204,7 @@ read it at the start of every tick. To exclude it locally use
 resolves correctly even in a **worktree**, where `.git` is a file and
 `.git/info/exclude` does not exist (writing to the literal `.git/info/exclude` fails there):
 ```json
-{ "pr": 323, "repo": "mriechers/the-lodge",
+{ "pr": 323, "repo": "octocat/hello-world",
   "last_head_sha": "<sha you last reviewed>",
   "pushback_only_rounds": 0,
   "rounds": 3 }
