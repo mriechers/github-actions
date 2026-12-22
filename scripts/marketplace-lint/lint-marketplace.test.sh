@@ -121,6 +121,8 @@ echo 'CFG="$HERE/../../shared.json"' > "$R/plugins/alpha/do-thing/scripts/go.sh"
 run "two steps up from scripts/ leaves" 0 "plugins/alpha/do-thing/scripts/go.sh"
 skill 'Credentials live in .../personal/oauth.json'; runnot "an ellipsis path is not a step up" "$OUTSIDE"
 skill 'ok'; echo 'Run ../x.sh' > "$R/plugins/alpha/notes.md"; runnot "a file outside any skill folder is not checked" "$OUTSIDE"
+skill 'ok'; mkdir -p "$R/plugins/alpha/do-thing/tests"; echo 'name="../../escaped"' > "$R/plugins/alpha/do-thing/tests/a.test.sh"; runnot "a skill's own tests folder is not checked" "$OUTSIDE"
+skill 'ok'; mkdir -p "$R/plugins/alpha/do-thing/scripts/tests"; echo 'cat ../../../x' > "$R/plugins/alpha/do-thing/scripts/tests/a.sh"; run "a tests folder deeper in the skill is still checked" 0 "$OUTSIDE"
 
 # A marketplace offers the standard debug-report skill once: warned.
 NODR="no local plugin offers the debug-report skill"

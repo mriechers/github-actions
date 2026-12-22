@@ -32,6 +32,8 @@ NAME_RE='^[a-z0-9]+(-[a-z0-9]+)*$'
 # ADR 0018: a plugin reads a credential by name and never names the store.
 STORE_RE='get-secret\.sh|op read|security find-generic-password|infisical'
 
+# A skill's own tests/ folder is left out: a test's fixtures (a plugin named
+# "../../x", say) are data, not files the skill reads when it runs.
 # skill_reaches_out <skill-dir>: print the skill's text files that point outside
 # the skill folder. Two signs: a name for the plugin's root, or a relative path
 # with more "../" steps than the file is deep, counted from the skill folder.
@@ -54,7 +56,7 @@ skill_reaches_out(){
       out="$out${f#"$ROOT"/} "
     fi
   done <<EOF
-$(find "$sdir" -type f 2>/dev/null | sort)
+$(find "$sdir" -type f -not -path "$sdir/tests/*" 2>/dev/null | sort)
 EOF
   printf '%s' "$out"
 }
