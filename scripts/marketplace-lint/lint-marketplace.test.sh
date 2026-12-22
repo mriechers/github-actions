@@ -122,15 +122,16 @@ run "two steps up from scripts/ leaves" 0 "plugins/alpha/do-thing/scripts/go.sh"
 skill 'Credentials live in .../personal/oauth.json'; runnot "an ellipsis path is not a step up" "$OUTSIDE"
 skill 'ok'; echo 'Run ../x.sh' > "$R/plugins/alpha/notes.md"; runnot "a file outside any skill folder is not checked" "$OUTSIDE"
 
-# Every plugin carries the standard debug-report skill, and the copies match: warned.
-NODR="no debug-report skill"
-build "$R"; run "a plugin with no debug-report warns" 0 "alpha: $NODR"
+# A marketplace offers the standard debug-report skill once: warned.
+NODR="no local plugin offers the debug-report skill"
+MANY="ship it once"
+build "$R"; run "a marketplace with no debug-report warns" 0 "marketplace: $NODR"
 # drc <plugin>: give a plugin a small debug-report skill.
 drc(){ mkdir -p "$R/plugins/$1/debug-report/scripts"; echo skill > "$R/plugins/$1/debug-report/SKILL.md"; echo 'print(1)' > "$R/plugins/$1/debug-report/scripts/collect.py"; }
-# The remote entry (beta) has no folder to check, so it is never warned about.
-build "$R"; drc alpha; runnot "a plugin with debug-report does not warn" "$NODR"
-build "$R"; mkdir -p "$R/plugins/alpha/debug-report"; run "a debug-report folder with no SKILL.md still warns" 0 "alpha: $NODR"
-build "$R"; mkdir -p "$R/plugins/alpha/other/debug-report"; echo skill > "$R/plugins/alpha/other/debug-report/SKILL.md"; run "a nested debug-report does not count" 0 "alpha: $NODR"
+build "$R"; drc alpha; runnot "one plugin with debug-report: no missing warning" "$NODR"
+build "$R"; drc alpha; runnot "one plugin with debug-report: no too-many warning" "$MANY"
+build "$R"; mkdir -p "$R/plugins/alpha/debug-report"; run "a debug-report folder with no SKILL.md does not count" 0 "$NODR"
+build "$R"; mkdir -p "$R/plugins/alpha/other/debug-report"; echo skill > "$R/plugins/alpha/other/debug-report/SKILL.md"; run "a nested debug-report does not count" 0 "$NODR"
 NOTLISTED="not in plugin.json skills"
 build "$R"; drc alpha; P '.skills=["./do-thing"]'; run "debug-report left out of an explicit skills list warns" 0 "alpha: debug-report is in the folder but $NOTLISTED"
 build "$R"; drc alpha; P '.skills=["./do-thing","./debug-report"]'; runnot "debug-report in the skills list does not warn" "$NOTLISTED"
@@ -145,30 +146,21 @@ two(){
   M '.plugins += [{"name":"gamma","source":"./plugins/gamma","description":"💻 CODE ONLY · Second."}]'
   drc gamma
 }
-SAME="should be identical"
-two; runnot "identical debug-report copies do not warn" "$SAME"
-two; echo changed > "$R/plugins/gamma/debug-report/scripts/collect.py"; run "a changed file in one copy warns, naming both copies" 0 "plugins/gamma/debug-report is not the same as plugins/alpha/debug-report"
-two; echo changed > "$R/plugins/gamma/debug-report/scripts/collect.py"; run "the warning names the file that differs" 0 "debug-report/scripts/collect.py"
-two; echo extra > "$R/plugins/gamma/debug-report/extra.md"; run "an extra file in one copy warns" 0 "$SAME"
-two; rm "$R/plugins/alpha/debug-report/scripts/collect.py"; run "a missing file in one copy warns" 0 "$SAME"
-two; echo junk > "$R/plugins/gamma/debug-report/.DS_Store"; runnot "a dotfile in one copy is ignored" "$SAME"
-two; rm -rf "$R/plugins/gamma/debug-report"; runnot "one copy alone has nothing to differ from" "$SAME"
-two; echo changed > "$R/plugins/gamma/debug-report/SKILL.md"
-out="$(LINT_OWNER=acme PATH="$NOCLAUDE" bash "$LINT" "$R" 2>&1)"
-warns="$(grep -F '[WARN]' <<<"$out")"
-if [ -n "$warns" ] && ! grep -qF "$TMP" <<<"$warns"; then pass=$((pass+1)); echo "ok   the differ warning prints repo-relative paths"
-else fail=$((fail+1)); echo "FAIL the differ warning prints repo-relative paths"; printf '%s\n' "$out" | sed 's/^/     /'; fi
+two; run "two plugins with debug-report warn" 0 "debug-report is in 2 plugins; $MANY"
+two; run "the warning names both folders" 0 "plugins/alpha/debug-report plugins/gamma/debug-report"
+two; rm -rf "$R/plugins/gamma/debug-report"; runnot "a second plugin without it is fine" "$MANY"
+two; rm -rf "$R/plugins/gamma/debug-report"; runnot "a second plugin without it: no missing warning" "$NODR"
+two; rm -rf "$R/plugins/alpha/debug-report"; runnot "it may sit in any one plugin" "$NODR"
 
 # The stock skills/ folder is the one other place debug-report may sit.
 # drs <plugin>: the same small skill as drc, under skills/.
 drs(){ mkdir -p "$R/plugins/$1/skills/debug-report/scripts"; echo skill > "$R/plugins/$1/skills/debug-report/SKILL.md"; echo 'print(1)' > "$R/plugins/$1/skills/debug-report/scripts/collect.py"; }
 build "$R"; drs alpha; runnot "debug-report under skills/ counts" "$NODR"
-build "$R"; mkdir -p "$R/plugins/alpha/skills/x/debug-report"; echo skill > "$R/plugins/alpha/skills/x/debug-report/SKILL.md"; run "debug-report deeper under skills/ does not count" 0 "alpha: $NODR"
+build "$R"; mkdir -p "$R/plugins/alpha/skills/x/debug-report"; echo skill > "$R/plugins/alpha/skills/x/debug-report/SKILL.md"; run "debug-report deeper under skills/ does not count" 0 "$NODR"
 build "$R"; drs alpha; P '.skills=["./skills/do-thing"]'; run "skills/ copy left out of an explicit list warns" 0 "$NOTLISTED"
 build "$R"; drs alpha; P '.skills=["./skills/debug-report"]'; runnot "skills/ copy in an explicit list does not warn" "$NOTLISTED"
 build "$R"; drs alpha; P '.skills=["./debug-report"]'; run "the list must name where the copy really is" 0 "$NOTLISTED"
-two; rm -rf "$R/plugins/gamma/debug-report"; drs gamma; runnot "a top-level copy and a skills/ copy that match do not warn" "$SAME"
-two; rm -rf "$R/plugins/gamma/debug-report"; drs gamma; echo changed > "$R/plugins/gamma/skills/debug-report/SKILL.md"; run "a skills/ copy that differs warns" 0 "plugins/gamma/skills/debug-report is not the same as plugins/alpha/debug-report"
+two; rm -rf "$R/plugins/gamma/debug-report"; drs gamma; run "a top-level copy and a skills/ copy count as two" 0 "$MANY"
 ai; drs alpha; echo '# reads ~/.claude/projects' > "$R/plugins/alpha/skills/debug-report/scripts/collect.py"; run "the exemption covers the skills/ copy, and says so" 0 "[NOTE]  alpha: debug-report is exempt"
 ai; drs alpha; echo 'see ~/x' > "$R/plugins/alpha/skills/other.md"; run "a home path elsewhere under skills/ still fails" 1 "home or absolute path): plugins/alpha/skills/other.md"
 ai; mkdir -p "$R/plugins/alpha/skills/x/debug-report"; echo ok > "$R/plugins/alpha/skills/x/debug-report/SKILL.md"; echo 'see ~/x' > "$R/plugins/alpha/skills/x/debug-report/a.md"; run "a deeper debug-report under skills/ is not exempt" 1 "reaches outside its folder"
