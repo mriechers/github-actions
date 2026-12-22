@@ -122,6 +122,43 @@ run "two steps up from scripts/ leaves" 0 "plugins/alpha/do-thing/scripts/go.sh"
 skill 'Credentials live in .../personal/oauth.json'; runnot "an ellipsis path is not a step up" "$OUTSIDE"
 skill 'ok'; echo 'Run ../x.sh' > "$R/plugins/alpha/notes.md"; runnot "a file outside any skill folder is not checked" "$OUTSIDE"
 
+# Every plugin carries the standard debug-report skill, and the copies match: warned.
+NODR="no debug-report skill"
+build "$R"; run "a plugin with no debug-report warns" 0 "alpha: $NODR"
+# drc <plugin>: give a plugin a small debug-report skill.
+drc(){ mkdir -p "$R/plugins/$1/debug-report/scripts"; echo skill > "$R/plugins/$1/debug-report/SKILL.md"; echo 'print(1)' > "$R/plugins/$1/debug-report/scripts/collect.py"; }
+# The remote entry (beta) has no folder to check, so it is never warned about.
+build "$R"; drc alpha; runnot "a plugin with debug-report does not warn" "$NODR"
+build "$R"; mkdir -p "$R/plugins/alpha/debug-report"; run "a debug-report folder with no SKILL.md still warns" 0 "alpha: $NODR"
+build "$R"; mkdir -p "$R/plugins/alpha/other/debug-report"; echo skill > "$R/plugins/alpha/other/debug-report/SKILL.md"; run "a nested debug-report does not count" 0 "alpha: $NODR"
+NOTLISTED="not in plugin.json skills"
+build "$R"; drc alpha; P '.skills=["./do-thing"]'; run "debug-report left out of an explicit skills list warns" 0 "alpha: debug-report is in the folder but $NOTLISTED"
+build "$R"; drc alpha; P '.skills=["./do-thing","./debug-report"]'; runnot "debug-report in the skills list does not warn" "$NOTLISTED"
+build "$R"; drc alpha; P '.skills=["./debug-report/"]'; runnot "a trailing slash in the skills list is accepted" "$NOTLISTED"
+build "$R"; drc alpha; runnot "no skills list means every skill loads, so no warning" "$NOTLISTED"
+# two: add a second local plugin, gamma, with its own debug-report.
+two(){
+  build "$R"; drc alpha
+  mkdir -p "$R/plugins/gamma/.claude-plugin"
+  echo '{"name":"gamma","description":"x","keywords":["surface:code-only"]}' > "$R/plugins/gamma/.claude-plugin/plugin.json"
+  readme "$R/plugins/gamma/README.md"; echo MIT > "$R/plugins/gamma/LICENSE"
+  M '.plugins += [{"name":"gamma","source":"./plugins/gamma","description":"💻 CODE ONLY · Second."}]'
+  drc gamma
+}
+SAME="should be identical"
+two; runnot "identical debug-report copies do not warn" "$SAME"
+two; echo changed > "$R/plugins/gamma/debug-report/scripts/collect.py"; run "a changed file in one copy warns, naming both copies" 0 "plugins/gamma/debug-report is not the same as plugins/alpha/debug-report"
+two; echo changed > "$R/plugins/gamma/debug-report/scripts/collect.py"; run "the warning names the file that differs" 0 "debug-report/scripts/collect.py"
+two; echo extra > "$R/plugins/gamma/debug-report/extra.md"; run "an extra file in one copy warns" 0 "$SAME"
+two; rm "$R/plugins/alpha/debug-report/scripts/collect.py"; run "a missing file in one copy warns" 0 "$SAME"
+two; echo junk > "$R/plugins/gamma/debug-report/.DS_Store"; runnot "a dotfile in one copy is ignored" "$SAME"
+two; rm -rf "$R/plugins/gamma/debug-report"; runnot "one copy alone has nothing to differ from" "$SAME"
+two; echo changed > "$R/plugins/gamma/debug-report/SKILL.md"
+out="$(LINT_OWNER=acme PATH="$NOCLAUDE" bash "$LINT" "$R" 2>&1)"
+warns="$(grep -F '[WARN]' <<<"$out")"
+if [ -n "$warns" ] && ! grep -qF "$TMP" <<<"$warns"; then pass=$((pass+1)); echo "ok   the differ warning prints repo-relative paths"
+else fail=$((fail+1)); echo "FAIL the differ warning prints repo-relative paths"; printf '%s\n' "$out" | sed 's/^/     /'; fi
+
 # The validate step: a stub `claude` that fails, and the require flag with none.
 build "$R"
 out="$(LINT_OWNER=acme LINT_REQUIRE_CLAUDE=1 PATH="$NOCLAUDE" bash "$LINT" "$R" 2>&1)"; rc=$?

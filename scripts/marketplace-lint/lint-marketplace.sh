@@ -79,6 +79,9 @@ if [ -z "$OWNER" ]; then
   OWNER="${_url##*[:/]}"
 fi
 
+# Every local plugin's debug-report folder, one per line, in manifest order.
+dr_dirs=""
+
 dupes="$(jq -r '.plugins[].name' "$MANIFEST" | sort | uniq -d)"
 [ -z "$dupes" ] || err "duplicate plugin names: $(printf '%s' "$dupes" | tr '\n' ' ')"
 
@@ -148,6 +151,19 @@ while [ "$i" -lt "$count" ]; do
 $(find "$dir" -name SKILL.md -type f 2>/dev/null | sort)
 EOF
 
+    # The standard session export ships in every plugin, so a session with any
+    # of its skills can be packaged and reviewed. Warned, not failed.
+    if [ -f "$dir/debug-report/SKILL.md" ]; then
+      dr_dirs="$dr_dirs$dir/debug-report
+"
+      # A manifest with an explicit skills list loads only what it lists.
+      if jq -e '(.skills | type == "array") and (any(.skills[]; (tostring | sub("/+$"; "")) == "./debug-report") | not)' "$pj" >/dev/null 2>&1; then
+        warn "$name: debug-report is in the folder but not in plugin.json skills, so it will not load"
+      fi
+    else
+      warn "$name: no debug-report skill (the standard session export every plugin carries)"
+    fi
+
     stores="$(grep -rIlE "$STORE_RE" "$dir" 2>/dev/null | sed "s#^$ROOT/##" | tr '\n' ' ')"
     if [ "$class" = "claude-ai" ]; then
       # A claude.ai plugin has only connectors and its own folder to work with.
@@ -196,6 +212,21 @@ EOF
     err "$name: source must be ./plugins/$name or a pinned remote object"
   fi
 done
+
+# The debug-report copies in one marketplace are meant to be the same files, so
+# one fix reaches every plugin. Each is compared with the first one listed;
+# dotfiles are ignored. Warned, not failed.
+dr_ref=""
+while IFS= read -r d; do
+  [ -n "$d" ] || continue
+  if [ -z "$dr_ref" ]; then dr_ref="$d"; continue; fi
+  # Run from the repo root so the report names repo-relative paths.
+  delta="$(cd "$ROOT" && diff -rq -x '.*' "${dr_ref#"$ROOT"/}" "${d#"$ROOT"/}" 2>&1)"
+  [ -n "$delta" ] || continue
+  warn "${d#"$ROOT"/} is not the same as ${dr_ref#"$ROOT"/}; debug-report copies in one marketplace should be identical: $(printf '%s' "$delta" | tr '\n' ';')"
+done <<EOF
+$dr_dirs
+EOF
 
 # A plugin folder nobody lists is dead weight or a forgotten entry.
 if [ -d "$ROOT/plugins" ]; then
