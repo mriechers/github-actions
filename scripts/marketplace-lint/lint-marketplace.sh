@@ -32,6 +32,8 @@ NAME_RE='^[a-z0-9]+(-[a-z0-9]+)*$'
 # ADR 0018: a plugin reads a credential by name and never names the store.
 STORE_RE='get-secret\.sh|op read|security find-generic-password|infisical'
 
+# A skill's own tests/ folder is left out: a test's fixtures (a plugin named
+# "../../x", say) are data, not files the skill reads when it runs.
 # skill_reaches_out <skill-dir>: print the skill's text files that point outside
 # the skill folder. Two signs: a name for the plugin's root, or a relative path
 # with more "../" steps than the file is deep, counted from the skill folder.
@@ -54,7 +56,7 @@ skill_reaches_out(){
       out="$out${f#"$ROOT"/} "
     fi
   done <<EOF
-$(find "$sdir" -type f 2>/dev/null | sort)
+$(find "$sdir" -type f -not -path "$sdir/tests/*" 2>/dev/null | sort)
 EOF
   printf '%s' "$out"
 }
@@ -79,7 +81,7 @@ if [ -z "$OWNER" ]; then
   OWNER="${_url##*[:/]}"
 fi
 
-# Every local plugin's debug-report folder, one per line, in manifest order.
+# Each local plugin folder that holds a debug-report skill, one per line.
 dr_dirs=""
 
 dupes="$(jq -r '.plugins[].name' "$MANIFEST" | sort | uniq -d)"
@@ -151,8 +153,8 @@ while [ "$i" -lt "$count" ]; do
 $(find "$dir" -name SKILL.md -type f 2>/dev/null | sort)
 EOF
 
-    # The standard session export ships in every plugin, so a session with any
-    # of its skills can be packaged and reviewed. Warned, not failed.
+    # The standard session export. A marketplace ships it once (checked after
+    # this loop); here it is only located.
     # Two places count, and no others: the plugin's top level, and the stock
     # skills/ folder that Claude Code reads when a manifest lists no skills.
     drrel=""
@@ -160,14 +162,12 @@ EOF
     elif [ -f "$dir/skills/debug-report/SKILL.md" ]; then drrel="skills/debug-report"
     fi
     if [ -n "$drrel" ]; then
-      dr_dirs="$dr_dirs$dir/$drrel
+      dr_dirs="$dr_dirs${dir#"$ROOT"/}/$drrel
 "
       # A manifest with an explicit skills list loads only what it lists.
       if jq -e --arg p "./$drrel" '(.skills | type == "array") and (any(.skills[]; (tostring | sub("/+$"; "")) == $p) | not)' "$pj" >/dev/null 2>&1; then
         warn "$name: debug-report is in the folder but not in plugin.json skills, so it will not load"
       fi
-    else
-      warn "$name: no debug-report skill (the standard session export every plugin carries)"
     fi
 
     stores="$(grep -rIlE "$STORE_RE" "$dir" 2>/dev/null | sed "s#^$ROOT/##" | tr '\n' ' ')"
@@ -220,20 +220,15 @@ EOF
   fi
 done
 
-# The debug-report copies in one marketplace are meant to be the same files, so
-# one fix reaches every plugin. Each is compared with the first one listed;
-# dotfiles are ignored. Warned, not failed.
-dr_ref=""
-while IFS= read -r d; do
-  [ -n "$d" ] || continue
-  if [ -z "$dr_ref" ]; then dr_ref="$d"; continue; fi
-  # Run from the repo root so the report names repo-relative paths.
-  delta="$(cd "$ROOT" && diff -rq -x '.*' "${dr_ref#"$ROOT"/}" "${d#"$ROOT"/}" 2>&1)"
-  [ -n "$delta" ] || continue
-  warn "${d#"$ROOT"/} is not the same as ${dr_ref#"$ROOT"/}; debug-report copies in one marketplace should be identical: $(printf '%s' "$delta" | tr '\n' ';')"
-done <<EOF
-$dr_dirs
-EOF
+# A marketplace offers the debug-report skill once, so there is one place to
+# look for it and one copy to maintain. It reports on any plugin's session, so
+# no other plugin needs its own. Warned, not failed. Remote entries are not read.
+dr_count="$(printf '%s' "$dr_dirs" | grep -c . || true)"
+if [ "$dr_count" -eq 0 ]; then
+  warn "marketplace: no local plugin offers the debug-report skill (the standard session export)"
+elif [ "$dr_count" -gt 1 ]; then
+  warn "marketplace: debug-report is in $dr_count plugins; ship it once: $(printf '%s' "$dr_dirs" | tr '\n' ' ')"
+fi
 
 # A plugin folder nobody lists is dead weight or a forgotten entry.
 if [ -d "$ROOT/plugins" ]; then
