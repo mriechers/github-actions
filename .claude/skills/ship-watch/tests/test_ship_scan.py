@@ -133,7 +133,7 @@ class TestAgentName(unittest.TestCase):
                          "sw-Wonder-Cabinet-Productions-wc-audio")
 
     def test_name_has_no_slash(self):
-        self.assertNotIn("/", agent_name("public-media-work/pbswi"))
+        self.assertNotIn("/", agent_name("pbswi-digital/pbswi"))
 
 
 class TestRemoteParsing(unittest.TestCase):

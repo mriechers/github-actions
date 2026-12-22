@@ -39,7 +39,7 @@ messaging). One invocation is one pass — it does not schedule itself.
 | `--owners <a,b>` / `--owners default` | **Modifier** (composes with any mode) — set/clear a persistent owner scope |
 
 The scan helper is `scripts/pr_scan.py` (stdlib only). Default owners:
-`mriechers`, `public-media-work`, `Wonder-Cabinet-Productions`. `<owners>` below always
+`mriechers`, `pbswi-digital`, `Wonder-Cabinet-Productions`. `<owners>` below always
 means **the `owners[]` list in round state when set, else those defaults** — narrow it with
 the `--owners` modifier (Step 1). Marker of record: `<!-- pr-watch: sha=<head> -->`.
 
@@ -327,10 +327,10 @@ Persist to `<worktree-root>/.pr-watch-state.json` and read it each pass; git-exc
 ```json
 { "started_at": "2026-07-16T12:00:00Z", "backlog_done": true,
   "roster": { "mriechers/the-lodge#12": "rv-mriechers-the-lodge-12" },
-  "queue": ["public-media-work/pbswi#22", "mriechers/homelab#28"],
+  "queue": ["pbswi-digital/pbswi#22", "mriechers/homelab#28"],
   "voice_rotation": ["terse senior engineer", "dry and amused"], "voice_cursor": 7,
-  "owners": ["public-media-work"],
-  "authors": { "public-media-work/pbswi#22": {"name": "pbswi-ops-34", "address": "uds:/tmp/cc-socks/12345.sock"} } }
+  "owners": ["pbswi-digital"],
+  "authors": { "pbswi-digital/pbswi#22": {"name": "pbswi-ops-34", "address": "uds:/tmp/cc-socks/12345.sock"} } }
 ```
 `owners[]` is set by `--owners`; absent = the three default owners. `authors{}` maps
 `repo#num` to the session to message (§ Author messaging). Drop an entry when its PR is
@@ -377,7 +377,7 @@ Report the current cycle without changing anything — post nothing to GitHub:
   November by the billing API). Hosted jobs there now fail in about 3 s with "spending
   limit needs to be increased", so until the allowance resets or the budget is raised, this
   skill is the only Claude review those PRs get. Narrow it with
-  `--owners public-media-work` and choose backlog PRs one by one. Each one starts a Sonnet
+  `--owners pbswi-digital` and choose backlog PRs one by one. Each one starts a Sonnet
   reviewer, which draws on your Claude usage limits.
 - **Not for:** driving your own PR to merge (that's `/ship-pr`), or merging (human-owned).
 
