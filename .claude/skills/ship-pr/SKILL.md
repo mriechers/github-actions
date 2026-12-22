@@ -91,41 +91,30 @@ already handled.
 
 ### 3. Detect the verdict
 
-**Check for a `review:*` label first.** `/pr-watch` writes exactly one with every
-verdict (`pr_label.py`), so when present it *is* the verdict and you can skip the
-comment scraping:
+Ask the shared status check. It is the only reader of review labels, commit coverage
+and CI, and `/start` and `/wrap-up` use the same one, so do not work these out by hand:
 
-| Label | Meaning here |
+```bash
+python3 "${CLAUDE_SKILL_DIR}/../pr-watch/scripts/pr_status.py" <owner/repo>#<n>
+```
+
+It prints the `review:*` label, what blocks the merge, and the next step. **Ready** means
+`review:approved`, checks passing, and a review that covers the current head.
+
+| What it says | Do this |
 |---|---|
-| `ship:ready` / `review:approved` | **Merge-ready** → **Done** |
-| `review:nits` | **Findings present** (minor only) → step 4 |
-| `review:blocker` | **Findings present** (must-fix) → step 4 |
-| `review:new` / `review:re-review` | **No verdict yet** — wait for the reviewer |
+| `READY` | go to **Done** |
+| `review:nits` or `review:blocker`, review covers the head | findings → step 4 |
+| `review:inconclusive` | **Blocks the merge, but there is nothing to fix.** Nobody has read the change. Request the hosted review once more (step 6). If it is inconclusive again, stop and tell the user it needs a local reviewer. Never push a commit to shake a verdict loose. |
+| `review:new` / `review:re-review` | the reviewer's turn: wait (step 7) |
+| commits landed after the review | the verdict is for an older commit: request a review (step 6) |
+| no review label, no record of a review | read the comments from step 2; if there are none, request a review (step 6) |
+| approved, but checks are failing | fix the checks (step 5), or surface them if unrelated |
+| it could not read the PR | say so and stop; do not guess a state |
 
-The label is still subject to a staleness check, but use the exact signal rather
-than a timestamp: the findings comment posted alongside it ends with
-`<!-- pr-watch: sha=<head_sha> -->`, naming the SHA the reviewer actually read.
-Discard the label unless that marker equals the current head SHA from step 1.
-Equality beats a clock here — an amend or rebase moves the head without advancing
-the comment's timestamp, so a timestamp test can call a stale verdict fresh.
-
-**No label?** Look for a bare `pr-watch: sha=` marker next — a pre-#498 review, or one
-whose label was removed, is still a real verdict and classifies by its severity.
-Note the marker is the *only* reliable signal: `/pr-watch` posts through your own
-token, so its verdicts are authored by you, not a bot. Never detect a review by author.
-
-Still nothing? Fall back to reading the comments. First, **discard anything stale**:
-ignore reviews/comments whose commit SHA (or timestamp) predates the current head
-SHA from step 1. A pre-push "LGTM" must NOT trigger the Done path. Then classify
-what remains:
-- **Merge-ready** — the reviewer signs off *on the current commit* in substance:
-  "ready to merge", "nothing new to flag", "LGTM", an approving review at the head
-  SHA, no open actionable findings. → go to **Done**.
-- **Findings present** — the review lists actionable items (severity-tagged like
-  Medium/Low/Nit, or prose asks). → go to step 4.
-- **Ambiguous / no new review yet** — if you pushed and the review hasn't re-run,
-  wait (the /loop heartbeat brings you back). If the review is unclear, ask the user
-  rather than guess.
+A person's comments still count. If step 2 turned up an unresolved thread or a human
+request for changes, treat it as a finding whatever the label says. Never detect a review
+by its author: `/pr-watch` posts through your own token, so its verdicts look like yours.
 
 ### 4. Triage with rigor — do NOT blindly implement
 Apply real technical judgment to every finding (the `superpowers:receiving-code-review`
@@ -140,11 +129,6 @@ Track which findings you fixed vs. pushed back on — you'll summarize both, and
 push-back count feeds the guardrail (see below).
 
 ### 5. Apply, verify, commit, push
-- **Clear a stale clearance first:** if the PR carries the `ship:ready` label from a
-  prior pass, remove it at the **start** of this round —
-  `gh pr edit <n> --repo <r> --remove-label "ship:ready"`. Do this before the head
-  moves, not after the push, so there's no window where `ship:ready` sits on a
-  soon-to-be-superseded head. It's re-applied only when re-review re-confirms at **Done**.
 - Make the fixes. **Run the repo's tests and linters** (the goal is mergeable +
   green, not just "review-silent"). Don't mark anything done on a red bar.
 - Commit with the repo's convention (conventional-commit subject + the
@@ -153,6 +137,8 @@ push-back count feeds the guardrail (see below).
 - `git push`.
 
 ### 6. Re-trigger and reply
+- **After a push, move the label off the old verdict**, so nobody reads it as current:
+  `python3 "${CLAUDE_SKILL_DIR}/../pr-watch/scripts/pr_label.py" set <r> <n> review:re-review`
 - **The review Action runs once on its own, then by label.** It reviews a PR when it
   opens, is reopened or leaves draft. A push does not re-run it. To request another
   review after a push (or one on a draft), remove the label if it is there and add it
@@ -171,41 +157,18 @@ push-back count feeds the guardrail (see below).
 The review job takes ~2–3 min. Under `/loop`, end the turn (schedule the heartbeat);
 the next tick re-reads the verdict.
 
-Outside `/loop`, **do not poll for a new comment to appear** — the reviewer posts a
-placeholder ("Review in progress") the moment it starts and then **edits that same
-comment in place** with the verdict. `createdAt` never moves, so a watcher keyed on
-new comments waits forever while the verdict sits in a comment it already saw.
-Length is no better a signal: the placeholder checklist is several hundred
-characters on its own. Poll the **body** of the newest comment until it settles:
-
-```bash
-# finished bodies start with "Claude finished"; in-flight ones say "Review in progress"
-gh api repos/<owner>/<repo>/issues/<n>/comments --jq 'sort_by(.updated_at) | last | .body'
-```
-
-(GOTCHAS.md has said this since 2026-07-22 — it's here now so step 7 stops
-contradicting it.)
+Outside `/loop`, re-run `pr_status.py` (step 3) about once a minute until the label is no
+longer `review:re-review`. Step 6 set that label, so any other verdict is a new one. Don't
+watch for a new comment (some reviewers edit theirs in place) or for the workflow run to
+finish (a run can end `skipped` after the review has landed). If nothing has changed after
+15 minutes, the job's own time limit has passed: check the run, and tell the user.
 
 ## Done (merge-ready)
 
-When the reviewer signs off **and** `statusCheckRollup` is green **and** no actionable
-finding is unresolved:
-1. **Apply the `ship:ready` label** — bootstrap the taxonomy first, then a plain edit:
-   ```bash
-   python3 "${CLAUDE_SKILL_DIR}/../pr-watch/scripts/pr_label.py" ensure <r>
-   gh pr edit <n> --repo <r> --add-label "ship:ready"
-   ```
-   Never `gh label create` it by hand — the label's color and description have exactly
-   one definition (`pr_label.py` `TAXONOMY`), and `ensure` writes it. (`pr_label.py set
-   ship:ready` exits 2 by design: shipping disposition is not a review verdict, so
-   `ship:*` labels go through `gh pr edit` after `ensure`.)
-   This is the queryable signal that the loop cleared the PR: it feeds the human
-   court queue (`gh api -X GET search/issues -f q='is:pr is:open author:@me
-   label:ship:ready,ship:blocked,ship:escalated'` — `label:a,b` is OR; `gh search prs
-   --label` cannot express OR and silently returns 0). It's the terminal-until-revoked
-   member of the `ship:*` disposition axis (sits downstream of `claude-fix` → this
-   loop). The label is applied **only here** and removed on any new commit (step 5), so
-   its presence always means "loop-cleared on the current head."
+When `pr_status.py` prints `READY` **and** no actionable finding or thread is unresolved:
+1. **Run the check once more** right before you announce it. Readiness is worked out from
+   the PR as it is now; it is not stored in a label, because a stored one outlives the
+   commit it described. (`ship:ready` did this until it was retired.)
 2. Post a closing comment: quote the reviewer's sign-off, summarize the PR, state
    "ready to merge — leaving the merge to you."
 3. Send a one-line **PushNotification** (the user may be away).

@@ -11,9 +11,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 from pr_label import (  # noqa: E402
     TAXONOMY,
     REVIEW_STATES,
-    SHIP_STATES,
-    TERMINAL_SHIP_STATES,
-    USER_COURT_LABELS,
     FLAG_LABELS,
     UnknownStateError,
     plan_transition,
@@ -40,8 +37,6 @@ class TestTaxonomy(unittest.TestCase):
         self.assertEqual(names, {
             "review:new", "review:re-review", "review:blocker", "review:nits",
             "review:approved", "review:inconclusive",
-            "ship:ready", "ship:blocked", "ship:escalated", "ship:parked",
-            "ship:deferred", "ship:superseded", "ship:probe",
             "claude-fix", "no-pr-watch", "claude-review",
         })
 
@@ -57,41 +52,17 @@ class TestTaxonomy(unittest.TestCase):
         names = {name for name, _, _ in TAXONOMY}
         self.assertTrue(set(REVIEW_STATES).issubset(names))
 
-    def test_ship_states_are_a_subset_of_taxonomy(self):
+    def test_groups_partition_the_taxonomy(self):
         names = {name for name, _, _ in TAXONOMY}
-        self.assertTrue(set(SHIP_STATES).issubset(names))
-
-    def test_axes_partition_the_taxonomy(self):
-        # Every label belongs to exactly one axis (R, S, or flags); the axes
-        # never overlap and together cover the whole taxonomy.
-        names = {name for name, _, _ in TAXONOMY}
-        r, s, f = set(REVIEW_STATES), set(SHIP_STATES), set(FLAG_LABELS)
-        self.assertEqual(r | s | f, names)
-        self.assertFalse(r & s)
+        r, f = set(REVIEW_STATES), set(FLAG_LABELS)
+        self.assertEqual(r | f, names)
         self.assertFalse(r & f)
-        self.assertFalse(s & f)
+
+    def test_ship_labels_stay_retired(self):
+        self.assertEqual([n for n, _, _ in TAXONOMY if n.startswith("ship:")], [])
 
     def test_inconclusive_is_a_review_state(self):
         self.assertIn("review:inconclusive", REVIEW_STATES)
-
-    def test_ship_blocked_is_not_a_review_state(self):
-        # It is written by the shipping side, not by a reviewer verdict, so it
-        # must not participate in the exactly-one-review-label invariant.
-        self.assertNotIn("ship:blocked", REVIEW_STATES)
-
-    def test_terminal_ship_states_exclude_the_waiting_pair(self):
-        # ship:ready is terminal-until-revoked and ship:blocked is a
-        # non-terminal waiting state; only the other five are hard terminals.
-        self.assertNotIn("ship:ready", TERMINAL_SHIP_STATES)
-        self.assertNotIn("ship:blocked", TERMINAL_SHIP_STATES)
-        self.assertTrue(set(TERMINAL_SHIP_STATES).issubset(set(SHIP_STATES)))
-
-    def test_user_court_is_queryable_as_one_set(self):
-        # The human's single query: everything waiting on them.
-        self.assertEqual(
-            set(USER_COURT_LABELS),
-            {"ship:ready", "ship:blocked", "ship:escalated"})
-        self.assertTrue(set(USER_COURT_LABELS).issubset(set(SHIP_STATES)))
 
 
 class TestPlanTransition(unittest.TestCase):
@@ -105,28 +76,10 @@ class TestPlanTransition(unittest.TestCase):
         self.assertEqual(add, ["review:blocker"])
         self.assertEqual(remove, ["review:approved"])
 
-    def test_blocker_clears_ship_ready(self):
-        add, remove = plan_transition(
-            ["review:approved", "ship:ready"], "review:blocker")
-        self.assertEqual(add, ["review:blocker"])
-        self.assertIn("ship:ready", remove)
-        self.assertIn("review:approved", remove)
-
-    def test_approved_preserves_ship_ready(self):
-        add, remove = plan_transition(["ship:ready"], "review:approved")
-        self.assertEqual(add, ["review:approved"])
-        self.assertEqual(remove, [])
-
     def test_already_correct_is_a_noop(self):
         add, remove = plan_transition(["review:blocker"], "review:blocker")
         self.assertEqual(add, [])
         self.assertEqual(remove, [])
-
-    def test_blocker_already_set_still_clears_ship_ready(self):
-        add, remove = plan_transition(
-            ["review:blocker", "ship:ready"], "review:blocker")
-        self.assertEqual(add, [])
-        self.assertEqual(remove, ["ship:ready"])
 
     def test_unrelated_labels_untouched(self):
         add, remove = plan_transition(
@@ -134,26 +87,10 @@ class TestPlanTransition(unittest.TestCase):
         self.assertEqual(add, ["review:nits"])
         self.assertEqual(remove, ["review:new"])
 
-    def test_ship_blocked_untouched_by_review_transitions(self):
-        # ship:blocked coexists with any review verdict (the canonical gated
-        # state is review:blocker + ship:blocked); a verdict swap must not
-        # disturb it.
-        add, remove = plan_transition(
-            ["review:re-review", "ship:blocked"], "review:blocker")
-        self.assertEqual(add, ["review:blocker"])
-        self.assertEqual(remove, ["review:re-review"])
-
     def test_inconclusive_is_a_valid_target(self):
         add, remove = plan_transition(["review:re-review"], "review:inconclusive")
         self.assertEqual(add, ["review:inconclusive"])
         self.assertEqual(remove, ["review:re-review"])
-
-    def test_inconclusive_preserves_ship_ready(self):
-        # Inconclusive is "no verdict", not "changes requested" — it must not
-        # revoke an existing clearance the way a blocker does.
-        add, remove = plan_transition(["ship:ready"], "review:inconclusive")
-        self.assertEqual(add, ["review:inconclusive"])
-        self.assertEqual(remove, [])
 
     def test_noncanonical_review_label_removed(self):
         # A hand-made review:wip (or a legacy name not yet migrated) is not
@@ -172,13 +109,6 @@ class TestPlanTransition(unittest.TestCase):
     def test_unknown_target_raises_unknown_state_error(self):
         with self.assertRaises(UnknownStateError):
             plan_transition([], "review:aproved")
-
-    def test_ship_states_are_not_valid_targets(self):
-        # Shipping disposition is not a review verdict: `set ship:ready` must
-        # exit 2, and the underlying planner must refuse every ship:* state.
-        for state in SHIP_STATES:
-            with self.assertRaises(UnknownStateError):
-                plan_transition([], state)
 
 
 class TestVerdictFromFindings(unittest.TestCase):
@@ -248,7 +178,7 @@ class TestEnsure(unittest.TestCase):
 
     def test_skips_labels_that_already_exist(self):
         run = FakeRunner()
-        present = {"review:new", "ship:ready"}
+        present = {"review:new", "claude-fix"}
         created = ensure("o/r", existing=present, run=run)
         self.assertEqual(len(created), self.ALL - len(present))
         self.assertEqual(len(run.calls), self.ALL - len(present))
@@ -273,13 +203,13 @@ class TestEnsure(unittest.TestCase):
         # A dry run with no `existing` given must still consult real state
         # (here, fetch_existing standing in for a real `gh label list` call)
         # rather than assuming the repo is empty and reporting everything.
-        present = {"review:new", "ship:ready"}
+        present = {"review:new", "claude-fix"}
         created = ensure(
             "o/r", run=None,
             fetch_existing=lambda repo: set(present))
         self.assertEqual(len(created), self.ALL - len(present))
         self.assertNotIn("review:new", created)
-        self.assertNotIn("ship:ready", created)
+        self.assertNotIn("claude-fix", created)
 
 
 class TestSetState(unittest.TestCase):
@@ -290,10 +220,10 @@ class TestSetState(unittest.TestCase):
         run = FakeRunner(existing_labels=[name for name, _, _ in TAXONOMY])
         add, remove = set_state(
             "o/r", 7, "review:blocker",
-            fetch_labels=lambda repo, pr: ["review:approved", "ship:ready"],
+            fetch_labels=lambda repo, pr: ["review:approved", "review:wip"],
             run=run)
         self.assertEqual(add, ["review:blocker"])
-        self.assertCountEqual(remove, ["review:approved", "ship:ready"])
+        self.assertCountEqual(remove, ["review:approved", "review:wip"])
         list_calls = [c for c in run.calls if c[:2] == ["label", "list"]]
         create_calls = [c for c in run.calls if c[:2] == ["label", "create"]]
         edit_calls = [c for c in run.calls if c[:2] == ["pr", "edit"]]
@@ -320,9 +250,8 @@ class TestSetState(unittest.TestCase):
                       fetch_labels=lambda repo, pr: [], run=run)
         self.assertEqual(run.calls, [])
 
-    def test_ship_ready_raises_before_any_call(self):
-        # The documented contract: `pr_label.py set <repo> <pr> ship:ready`
-        # exits 2. ship:* labels are applied with `gh pr edit` after `ensure`.
+    def test_retired_ship_label_raises_before_any_call(self):
+        # Retired 2026-12-22; an old habit must fail loudly, not recreate it.
         run = FakeRunner()
         with self.assertRaises(UnknownStateError):
             set_state("o/r", 7, "ship:ready",
@@ -334,10 +263,10 @@ class TestSetState(unittest.TestCase):
         # what would actually happen — not a hypothetical from an empty set.
         add, remove = set_state(
             "o/r", 7, "review:blocker",
-            fetch_labels=lambda repo, pr: ["review:approved", "ship:ready"],
+            fetch_labels=lambda repo, pr: ["review:approved", "review:wip"],
             run=None)
         self.assertEqual(add, ["review:blocker"])
-        self.assertCountEqual(remove, ["review:approved", "ship:ready"])
+        self.assertCountEqual(remove, ["review:approved", "review:wip"])
 
 
 class TestCli(unittest.TestCase):
@@ -348,7 +277,7 @@ class TestCli(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(main(["set", "o/r", "7", "blocker", "--dry-run"]), 2)
 
-    def test_set_ship_ready_exits_two(self):
+    def test_set_retired_ship_label_exits_two(self):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(
                 main(["set", "o/r", "7", "ship:ready", "--dry-run"]), 2)

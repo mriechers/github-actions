@@ -6,17 +6,16 @@ CLI. No third-party dependencies.
 
 This file is the canonical label taxonomy for the autonomous PR review system
 (the unification spec in planning/ names it as the single definition). Every
-other surface — review_publish.py, claude-review.yml, skill
+other surface — pr_status.py, review_publish.py, claude-review.yml, skill
 prose — derives from or delegates to the constants below. Do not restate a
 label name, color, or description anywhere else.
 
-Label axes:
-  - Axis R (`REVIEW_STATES`): exactly one per PR, enforced by plan_transition.
-  - Axis S (`SHIP_STATES`): at most one per PR. Written with `gh pr edit`
-    after `ensure` bootstraps the taxonomy — deliberately NOT via `set`,
-    which exits 2 on a ship:* state (shipping disposition is not a review
-    verdict; see the unification spec).
-  - Flags (`FLAG_LABELS`): orthogonal, coexist freely with both axes.
+Two groups:
+  - Review states (`REVIEW_STATES`): exactly one per PR, enforced by plan_transition.
+  - Flags (`FLAG_LABELS`): independent, coexist freely with a review state.
+
+The ship:* labels were retired 2026-12-22. "Ready to merge" is computed by
+pr_status.py, not stored in a label that can go out of date.
 """
 
 import argparse
@@ -33,19 +32,12 @@ TAXONOMY: List[Tuple[str, str, str]] = [
     ("review:nits",         "fbca04", "Review done — only minor/nit findings"),
     ("review:approved",     "0e8a16", "Review done — clean, no changes needed"),
     ("review:inconclusive", "d4c5f9", "Review attempted — no verdict could be established; bounded retry"),
-    ("ship:ready",          "5319e7", "Approved + ship-pr confirms merge-ready"),
-    ("ship:blocked",        "d93f0b", "A shipping agent triaged this and needs your decision"),
-    ("ship:escalated",      "e99695", "Loop stopped — hard-stop, contested limit, budget, or no-progress; needs a human"),
-    ("ship:parked",         "bfd4f2", "Redesign required — parked as draft with a resume note"),
-    ("ship:deferred",       "c2e0c6", "Valid cross-repo or follow-up limitation documented — deferred"),
-    ("ship:superseded",     "8b949e", "Closed in favor of another PR"),
-    ("ship:probe",          "f9d0c4", "Disposable validation PR — must close, never merge"),
     ("claude-fix",          "c5def5", "Route to the /ship-pr loop"),
     ("no-pr-watch",         "cccccc", "Opt out of the local /pr-watch reviewer"),
-    ("claude-review",       "1f6feb", "Escalate this PR to an agent for a deeper review pass"),
+    ("claude-review",       "1f6feb", "Requests a Claude review. To review again, remove it and add it back"),
 ]
 
-# Axis R — exactly one of these may be on a PR at a time.
+# Exactly one of these may be on a PR at a time.
 REVIEW_STATES: Tuple[str, ...] = (
     "review:new",
     "review:re-review",
@@ -55,42 +47,11 @@ REVIEW_STATES: Tuple[str, ...] = (
     "review:inconclusive",
 )
 
-# Axis S — at most one of these may be on a PR at a time. ship:blocked is
-# non-terminal (an agent triaged the PR and resumes on release); ship:ready is
-# terminal-until-revoked (a new commit or blocker verdict revokes it); the
-# rest are terminal dispositions a human queries and acts on.
-SHIP_STATES: Tuple[str, ...] = (
-    "ship:ready",
-    "ship:blocked",
-    "ship:escalated",
-    "ship:parked",
-    "ship:deferred",
-    "ship:superseded",
-    "ship:probe",
-)
-
-TERMINAL_SHIP_STATES: Tuple[str, ...] = (
-    "ship:escalated",
-    "ship:parked",
-    "ship:deferred",
-    "ship:superseded",
-    "ship:probe",
-)
-
-# Everything a human must act on, in one query:
-#   gh api -X GET search/issues \
-#     -f q='is:pr is:open author:@me label:ship:ready,ship:blocked,ship:escalated'
-USER_COURT_LABELS: Tuple[str, ...] = ("ship:ready", "ship:blocked", "ship:escalated")
-
-# Orthogonal routing flags — coexist freely with both axes.
+# Independent flags — coexist freely with a review state.
 FLAG_LABELS: Tuple[str, ...] = ("claude-fix", "no-pr-watch", "claude-review")
 
 BLOCKING_SEVERITIES = {"High", "Medium"}
 MINOR_SEVERITIES = {"Low", "Nit"}
-
-# review:blocker means "must fix"; ship:ready means "cleared to merge".
-# They must never coexist, so a blocker verdict revokes the clearance.
-REVOKES_SHIP_READY = "review:blocker"
 
 
 class UnknownStateError(ValueError):
@@ -110,9 +71,9 @@ def plan_transition(current_labels: Iterable[str],
 
     Returns (to_add, to_remove). Adds the target, removes every *other*
     review-state label plus any non-canonical `review:*` label (a hand-made
-    `review:wip`, or a legacy name not yet migrated), and revokes ship:ready
-    on a blocker verdict. Returns ([], []) when the PR is already in the
-    desired state, so callers can run this unconditionally.
+    `review:wip`, or a legacy name not yet migrated). Returns ([], []) when
+    the PR is already in the desired state, so callers can run this
+    unconditionally.
     """
     if target not in REVIEW_STATES:
         raise UnknownStateError(
@@ -122,8 +83,6 @@ def plan_transition(current_labels: Iterable[str],
     to_remove = sorted(
         name for name in current
         if (name in REVIEW_STATES or name.startswith("review:")) and name != target)
-    if target == REVOKES_SHIP_READY and "ship:ready" in current:
-        to_remove.append("ship:ready")
     return to_add, to_remove
 
 
