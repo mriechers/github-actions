@@ -6,7 +6,7 @@ CLI. No third-party dependencies.
 
 This file is the canonical label taxonomy for the autonomous PR review system
 (the unification spec in planning/ names it as the single definition). Every
-other surface — ship_scan.py, review_publish.py, claude-review.yml, skill
+other surface — review_publish.py, claude-review.yml, skill
 prose — derives from or delegates to the constants below. Do not restate a
 label name, color, or description anywhere else.
 
