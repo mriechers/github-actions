@@ -153,11 +153,17 @@ EOF
 
     # The standard session export ships in every plugin, so a session with any
     # of its skills can be packaged and reviewed. Warned, not failed.
-    if [ -f "$dir/debug-report/SKILL.md" ]; then
-      dr_dirs="$dr_dirs$dir/debug-report
+    # Two places count, and no others: the plugin's top level, and the stock
+    # skills/ folder that Claude Code reads when a manifest lists no skills.
+    drrel=""
+    if [ -f "$dir/debug-report/SKILL.md" ]; then drrel="debug-report"
+    elif [ -f "$dir/skills/debug-report/SKILL.md" ]; then drrel="skills/debug-report"
+    fi
+    if [ -n "$drrel" ]; then
+      dr_dirs="$dr_dirs$dir/$drrel
 "
       # A manifest with an explicit skills list loads only what it lists.
-      if jq -e '(.skills | type == "array") and (any(.skills[]; (tostring | sub("/+$"; "")) == "./debug-report") | not)' "$pj" >/dev/null 2>&1; then
+      if jq -e --arg p "./$drrel" '(.skills | type == "array") and (any(.skills[]; (tostring | sub("/+$"; "")) == $p) | not)' "$pj" >/dev/null 2>&1; then
         warn "$name: debug-report is in the folder but not in plugin.json skills, so it will not load"
       fi
     else
@@ -170,12 +176,13 @@ EOF
       [ -z "$stores" ] || err "$name: 🌐 plugin names a credential store: $stores"
       # shellcheck disable=SC2016  # a literal $HOME is what we are looking for
       hits="$(grep -rIlE '(^|[^A-Za-z0-9_])(~|\$HOME)/|/Users/[A-Za-z]' "$dir" 2>/dev/null | sed "s#^$ROOT/##")"
-      # One exemption: the standard debug-report skill, at the plugin's top level,
-      # reads session and plugin records under the home folder by design. Its
-      # files are left out of this rule only, and the lint says so each time.
-      dr="${dir#"$ROOT"/}/debug-report/"
+      # One exemption: the standard debug-report skill, at the plugin's top level
+      # or in its skills/ folder, reads session and plugin records under the home
+      # folder by design. Its files are left out of this rule only, and the lint
+      # says so each time.
+      dr="${dir#"$ROOT"/}/$drrel/"
       exempt=""
-      if [ -f "$dir/debug-report/SKILL.md" ]; then
+      if [ -n "$drrel" ]; then
         # Plugin names are lowercase letters, digits and hyphens, so only the dots need escaping.
         dr_re="^$(printf '%s' "$dr" | sed 's/[.]/\\&/g')"
         exempt="$(grep -E -- "$dr_re" <<<"$hits" | tr '\n' ' ')"

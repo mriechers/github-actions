@@ -159,6 +159,22 @@ warns="$(grep -F '[WARN]' <<<"$out")"
 if [ -n "$warns" ] && ! grep -qF "$TMP" <<<"$warns"; then pass=$((pass+1)); echo "ok   the differ warning prints repo-relative paths"
 else fail=$((fail+1)); echo "FAIL the differ warning prints repo-relative paths"; printf '%s\n' "$out" | sed 's/^/     /'; fi
 
+# The stock skills/ folder is the one other place debug-report may sit.
+# drs <plugin>: the same small skill as drc, under skills/.
+drs(){ mkdir -p "$R/plugins/$1/skills/debug-report/scripts"; echo skill > "$R/plugins/$1/skills/debug-report/SKILL.md"; echo 'print(1)' > "$R/plugins/$1/skills/debug-report/scripts/collect.py"; }
+build "$R"; drs alpha; runnot "debug-report under skills/ counts" "$NODR"
+build "$R"; mkdir -p "$R/plugins/alpha/skills/x/debug-report"; echo skill > "$R/plugins/alpha/skills/x/debug-report/SKILL.md"; run "debug-report deeper under skills/ does not count" 0 "alpha: $NODR"
+build "$R"; drs alpha; P '.skills=["./skills/do-thing"]'; run "skills/ copy left out of an explicit list warns" 0 "$NOTLISTED"
+build "$R"; drs alpha; P '.skills=["./skills/debug-report"]'; runnot "skills/ copy in an explicit list does not warn" "$NOTLISTED"
+build "$R"; drs alpha; P '.skills=["./debug-report"]'; run "the list must name where the copy really is" 0 "$NOTLISTED"
+two; rm -rf "$R/plugins/gamma/debug-report"; drs gamma; runnot "a top-level copy and a skills/ copy that match do not warn" "$SAME"
+two; rm -rf "$R/plugins/gamma/debug-report"; drs gamma; echo changed > "$R/plugins/gamma/skills/debug-report/SKILL.md"; run "a skills/ copy that differs warns" 0 "plugins/gamma/skills/debug-report is not the same as plugins/alpha/debug-report"
+ai; drs alpha; echo '# reads ~/.claude/projects' > "$R/plugins/alpha/skills/debug-report/scripts/collect.py"; run "the exemption covers the skills/ copy, and says so" 0 "[NOTE]  alpha: debug-report is exempt"
+ai; drs alpha; echo 'see ~/x' > "$R/plugins/alpha/skills/other.md"; run "a home path elsewhere under skills/ still fails" 1 "home or absolute path): plugins/alpha/skills/other.md"
+ai; mkdir -p "$R/plugins/alpha/skills/x/debug-report"; echo ok > "$R/plugins/alpha/skills/x/debug-report/SKILL.md"; echo 'see ~/x' > "$R/plugins/alpha/skills/x/debug-report/a.md"; run "a deeper debug-report under skills/ is not exempt" 1 "reaches outside its folder"
+# Top level wins when both exist, so the skills/ copy gets no exemption.
+ai; drc alpha; drs alpha; echo 'see ~/x' > "$R/plugins/alpha/skills/debug-report/a.md"; run "with both present only the top-level copy is exempt" 1 "plugins/alpha/skills/debug-report/a.md"
+
 # The validate step: a stub `claude` that fails, and the require flag with none.
 build "$R"
 out="$(LINT_OWNER=acme LINT_REQUIRE_CLAUDE=1 PATH="$NOCLAUDE" bash "$LINT" "$R" 2>&1)"; rc=$?
