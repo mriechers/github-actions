@@ -176,6 +176,16 @@ When `pr_status.py` prints `READY` **and** no actionable finding or thread is un
    action — surface that it's ready and let the user pull the trigger. If they've
    *explicitly* pre-authorized auto-merge for this run, that's the only exception.
 
+## Label every comment as an agent's
+
+You post through the user's own GitHub login, so your comments carry their name. Start
+every comment this skill posts (rebuttals, round replies, the closing comment) with this
+line, then a blank line:
+
+```
+🤖 **Agent comment** (ship-pr)
+```
+
 ## Protocol records
 
 Your round comments carry **pr-review:v1 records** (compact JSON in HTML-comment

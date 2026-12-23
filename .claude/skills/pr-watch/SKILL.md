@@ -394,7 +394,7 @@ Without those, run the **inline** equivalent — same behavior, no teammates:
 3. For each record: `current` → skip. `new` → adopt only if it's not a draft/opted-out and
    it's genuinely new (`created_at > started_at`) or already in your roster; `changed` →
    re-review. To handle one: review the diff **yourself** following `prompts/reviewer.md`
-   and post one `gh pr comment` ending in `<!-- pr-watch: sha=<head> -->` (the real 40-hex
+   and post one `gh pr comment` that opens with its agent line and ends in `<!-- pr-watch: sha=<head> -->` (the real 40-hex
    SHA). You are the reviewer — no sub-agent needed. If `voice_rotation[]` is set in round
    state, select and advance the cursor yourself (see § Voice rotation) and apply
    `prompts/reviewer.md` § Voice — including its invariants.
