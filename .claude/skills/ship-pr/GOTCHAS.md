@@ -225,3 +225,11 @@ gh pr view <n> --repo <r> --json reviews --jq "[.reviews[]|select(.commit.oid==\
 **Why it matters:** the review was posted **at the correct head SHA**, so every freshness check in step 3 passes — the marker matches, the timestamp is current, the label is real. Staleness detection cannot catch this, because the review isn't stale; it's about the wrong thing. Step 4's triage assumes findings are *about your diff* and asks only whether each is technically sound. "Unaudited Alfred clipboard blobs" reads as a plausible, even serious, finding if you don't first ask whether the PR touches Alfred at all. The natural failure is to go remediate a secrets exposure that doesn't exist in your branch.
 
 **Don't:** start triaging findings before confirming the review describes your PR. **Do:** before step 4, sanity-check the review's own claims against the PR's actual shape — `gh pr view <n> --json additions,deletions,changedFiles`, and if the review cites a commit, `git merge-base --is-ancestor <sha> HEAD`. A file count off by two orders of magnitude, or a cited commit that isn't an ancestor, means the reviewer computed the wrong diff range (a shallow checkout with no real merge-base produces exactly this "100% additions" signature). Reject it explicitly in your reply with the numbers — don't silently ignore it, or the next round re-raises it — and file the reviewer bug separately (see mriechers/github-actions#18). Pushing back here is not the contested-nit case; it costs no `pushback_only_rounds`, because the finding was never about your code.
+
+## A re-review can raise a finding you already contested in the thread (2026-12-22)
+
+**What went wrong:** a PR reply explained, with a source, why a finding was wrong. The next review raised the same finding under a new id, and the PR stayed at `review:nits`. It was approved a round later, after the same reason went into a code comment beside the line.
+
+**Why:** the reviewer judges the diff, and may not weigh earlier replies. The new id also means a disposition record on the old one doesn't match it.
+
+**Don't** rely on the PR reply alone when you contest a finding about code that looks wrong but is right. Reply, and in the same push add a short comment at that line saying why it is right. If a reviewer misread it, the next reader may too.
