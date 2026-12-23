@@ -1,6 +1,6 @@
 {
   "name": "github-actions",
-  "description": "💻 CODE ONLY · ship-pr and pr-watch from .claude/skills/, packaged as a plugin.",
+  "description": "💻 CODE ONLY · The session loop (start, wrap-up) and the PR loop (ship-pr, pr-watch) from .claude/skills/, packaged as a plugin.",
   "author": {
     "name": "Mark Riechers"
   },
@@ -8,6 +8,8 @@
     "surface:code-only"
   ],
   "skills": [
+    "./.claude/skills/start",
+    "./.claude/skills/wrap-up",
     "./.claude/skills/ship-pr",
     "./.claude/skills/pr-watch"
   ]

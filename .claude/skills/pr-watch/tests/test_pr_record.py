@@ -18,7 +18,6 @@ from pr_record import (  # noqa: E402
     can_retry,
     terminal_state,
     classify_ci,
-    ship_ready_eligible,
     validate_blocking_paths,
     effective_severities,
     no_progress,
@@ -328,52 +327,6 @@ class TestDiffScoping(unittest.TestCase):
         ]
         sev = effective_severities(findings, ["workflow.yml"])
         self.assertEqual(sev, [])
-
-
-class TestShipReady(unittest.TestCase):
-    def _base(self):
-        return bodies(
-            req(),
-            rvw(outcome="approved"))
-
-    def test_all_gates_pass(self):
-        records, _ = parse_records(self._base())
-        ok, reasons = ship_ready_eligible(records, "a" * 40, "green", "fresh")
-        self.assertTrue(ok, reasons)
-
-    def test_absent_ci_blocks(self):
-        records, _ = parse_records(self._base())
-        ok, reasons = ship_ready_eligible(records, "a" * 40, "absent", "fresh")
-        self.assertFalse(ok)
-        self.assertTrue(any("ci_state" in r for r in reasons))
-
-    def test_attributed_failure_passes_ci_gate(self):
-        records, _ = parse_records(self._base())
-        ok, _ = ship_ready_eligible(
-            records, "a" * 40, "failing-attributed", "fresh")
-        self.assertTrue(ok)
-
-    def test_open_findings_block(self):
-        records, _ = parse_records(bodies(
-            req(), rvw(outcome="approved", findings=[fnd("pr:7:a")])))
-        ok, reasons = ship_ready_eligible(records, "a" * 40, "green", "fresh")
-        self.assertFalse(ok)
-
-    def test_stale_head_blocks(self):
-        records, _ = parse_records(self._base())
-        ok, _ = ship_ready_eligible(records, "b" * 40, "green", "fresh")
-        self.assertFalse(ok)
-
-    def test_terminal_record_blocks(self):
-        records, _ = parse_records(self._base() + bodies(trm()))
-        ok, reasons = ship_ready_eligible(records, "a" * 40, "green", "fresh")
-        self.assertFalse(ok)
-        self.assertTrue(any("terminal" in r for r in reasons))
-
-    def test_stale_base_blocks(self):
-        records, _ = parse_records(self._base())
-        ok, _ = ship_ready_eligible(records, "a" * 40, "green", "behind")
-        self.assertFalse(ok)
 
 
 class TestTerminals(unittest.TestCase):

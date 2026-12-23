@@ -168,7 +168,7 @@ No `voice` in the payload: write in your default register.
    - no findings → `review:approved`
 
    The script is idempotent — it removes any stale `review:*` label (including a
-   non-canonical one) and, on a blocker verdict, revokes `ship:ready`. Re-running it
+   non-canonical one). Re-running it
    changes nothing. It exits `2` on an unrecognized severity (a typo — re-check what you
    tagged) or `1` on any other failure (permissions, network, missing repo). If it fails,
    report that to the Leader in your step-7 summary rather than retrying blindly or
