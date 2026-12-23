@@ -39,6 +39,7 @@ def run(name="tests", conclusion="SUCCESS", status="COMPLETED",
 def pr(**changes):
     """A PR that is ready; each test breaks one thing."""
     base = {"state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE",
+            "mergeStateStatus": "CLEAN",
             "headRefOid": HEAD, "labels": ["review:approved"], "comments": [],
             "reviews": [{"body": record(), "submittedAt": "2026-12-22T10:00:00Z",
                          "state": "APPROVED", "commit": {"oid": HEAD}}],
@@ -83,6 +84,15 @@ class TestReady(unittest.TestCase):
         self.blocked("conflict", mergeable="CONFLICTING")
         self.blocked("mergeability", mergeable="UNKNOWN")
         self.blocked("merged", state="MERGED")
+
+    def test_branch_behind_a_base_that_must_be_current(self):
+        r = self.blocked("behind", mergeStateStatus="BEHIND")
+        self.assertIn("update the branch", r["next"])
+
+    def test_a_finding_outranks_updating_the_branch(self):
+        r = self.blocked("behind", mergeStateStatus="BEHIND", labels=["review:nits"],
+                         reviews=[], comments=[comment(record(outcome="nits"))])
+        self.assertIn("/ship-pr", r["next"])
 
     def test_two_review_labels_is_no_verdict(self):
         r = self.blocked("more than one", labels=["review:approved", "review:nits"])

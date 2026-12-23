@@ -16,7 +16,8 @@ Three facts per PR, reported separately because none implies another:
   ci        pr_record.classify_ci over the head commit's checks
 
 READY means review:approved + coverage current + ci green, on an open,
-non-draft PR with no merge conflict. A green `claude-review` check is not a
+non-draft PR with no merge conflict, whose branch is up to date if the repo
+requires that. A green `claude-review` check is not a
 verdict: it says the review job ran.
 
 Exit codes: 0 = every PR was read; 1 = at least one could not be.
@@ -46,7 +47,7 @@ WORKERS = 8
 QUERY = """
 query($owner:String!,$name:String!,$n:Int!){ repository(owner:$owner,name:$name){
   pullRequest(number:$n){
-    number title url state isDraft mergeable createdAt updatedAt headRefOid
+    number title url state isDraft mergeable mergeStateStatus createdAt updatedAt headRefOid
     labels(first:50){nodes{name}}
     comments(last:60){nodes{body createdAt}}
     reviews(last:40){nodes{body submittedAt state commit{oid}}}
@@ -170,6 +171,10 @@ def evaluate(pr: Dict) -> Dict:
         blocking.append("merge conflict")
     elif pr["mergeable"] != "MERGEABLE" and pr["state"] == "OPEN":
         blocking.append("GitHub has not worked out mergeability yet")
+    # GitHub reports BEHIND only where the repo requires an up-to-date branch.
+    behind = pr["mergeStateStatus"] == "BEHIND"
+    if behind:
+        blocking.append("branch is behind its base, and this repo requires it up to date")
     if label_problem:
         blocking.append(label_problem)
     elif label != "review:approved":
@@ -188,7 +193,7 @@ def evaluate(pr: Dict) -> Dict:
     result = {
         "label": label, "coverage": covers, "record_outcome": outcome, "ci": ci,
         "failing_checks": failing, "claude_fix": "claude-fix" in pr["labels"],
-        "ready": not blocking, "blocking": blocking,
+        "behind": behind, "ready": not blocking, "blocking": blocking,
     }
     result["next"] = next_step(pr, result)
     return result
@@ -223,6 +228,9 @@ def next_step(pr: Dict, s: Dict) -> str:
         return f"the verdict label is missing: {RETRIGGER}"
     if s["coverage"] == "unknown":
         return f"confirm what was reviewed, or {RETRIGGER}"
+    if s["behind"]:
+        return ("update the branch (gh pr update-branch), then request a fresh "
+                f"review: {RETRIGGER}")
     return "approved; clear what blocks the merge"
 
 
