@@ -5,7 +5,7 @@ Running log of mistakes made while releasing a reusable workflow. Appended to by
 
 ## You cannot canary a re-pin PR on itself
 
-**What went wrong:** On `the-lodge#569` (the rail-flip, which re-pins the caller
+**What went wrong:** On a consumer repo's PR (the rail-flip, which re-pins the caller
 to a new reusable SHA) I recommended firing the canary *on the PR* by adding the
 `claude-review` label — reasoning that for same-repo `pull_request` events GitHub
 takes the workflow file from the PR's merge ref, so the PR's own re-pin would be
@@ -36,7 +36,7 @@ said before I second-guessed it.
 coverable only by the local `/pr-watch` fallback reviewer, and read their failing
 review check as a skip rather than a verdict.
 
-Ref: mriechers/github-actions#16, the-lodge#569, run `31242242452`.
+Ref: mriechers/github-actions#16.
 
 ## `job_workflow_sha` is verified — stop treating it as an open question
 
@@ -48,7 +48,7 @@ regresses.
 
 ## "In scope" is not "installed" — and there is no path here for enrolling a repo
 
-**What went wrong:** `mriechers/tv-debloat` was created 2026-09-07 and had **no
+**What went wrong:** A private repo was created 2026-09-07 and had **no
 `.github/` directory at all**. All three of its open PRs classified `NO-REVIEW`
 in `/start`, which read as a review backlog. It wasn't one — the reviewer had
 never been installed.
@@ -83,5 +83,3 @@ wrapped in the operator's terminal, split `git pull` across two lines, and
 produced `command not found: pull` — with `cd` and `checkout` having already
 run, so the failure looked like a git problem rather than a paste problem.
 Prefer several short single-purpose lines over one long `&&` chain.
-
-Ref: `mriechers/tv-debloat` PRs #4/#8/#9; repo created 2026-09-07T22:17Z.

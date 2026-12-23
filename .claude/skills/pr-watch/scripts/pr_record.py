@@ -332,32 +332,6 @@ def classify_ci(check_rollup: Optional[Sequence[Dict]],
     return "failing-unattributed"
 
 
-def ship_ready_eligible(records: Sequence[Dict], head_sha: str,
-                        ci_state: str, base_state: str) -> Tuple[bool, List[str]]:
-    """The ship:ready gate. Requires ALL of: a current selected `approved`
-    review with no open findings; CI green or failing-attributed; a fresh,
-    conflict-free base; and no terminal record. Separate axes — never an
-    optimistic reading of any one.
-
-    Returns (eligible, reasons_blocking).
-    """
-    reasons: List[str] = []
-    verdict = verdict_for(records, head_sha)
-    if verdict != "approved":
-        reasons.append(f"no current selected approved review (verdict: {verdict})")
-    remaining = open_findings(records)
-    if remaining:
-        reasons.append(f"open findings: {sorted(remaining)}")
-    if ci_state not in ("green", "failing-attributed"):
-        reasons.append(f"ci_state is {ci_state}")
-    if base_state != "fresh":
-        reasons.append(f"base_state is {base_state}")
-    terminal = terminal_state(records)
-    if terminal is not None and terminal["state"] != "ready":
-        reasons.append(f"terminal record present: {terminal['state']}")
-    return (not reasons, reasons)
-
-
 def validate_blocking_paths(findings: Sequence[Dict],
                             changed_paths: Iterable[str]
                             ) -> Tuple[List[Dict], List[Dict]]:

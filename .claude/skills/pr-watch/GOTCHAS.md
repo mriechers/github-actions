@@ -74,7 +74,7 @@
   not the checks tab, so status tools that detect "reviewed" by looking for an installed CI
   review workflow under-report pr-watch-covered PRs — and `MERGEABLE + NO-REVIEW` then reads
   as a contradiction when it isn't. If you own such a detector, count a
-  `<!-- pr-watch: sha=<head> -->` marker at head as "reviewed" (see the-lodge#456 / #457).
+  `<!-- pr-watch: sha=<head> -->` marker at head as "reviewed".
 - **A green review check is not a verdict.** Don't treat the `review` / `claude-review`
   check as a sign-off. The reusable workflow runs `/code-review` with
   `pull-requests: read` and no `--comment`, so it computes findings and discards them — a
@@ -142,8 +142,8 @@
   review with a placeholder, then substitute from `gh pr view <n> --json headRefOid -q .headRefOid`
   with an assertion that the substitution landed, immediately before posting.
 - **The `outcome` field in a `pr-review:v1` record is a free-text judgment call, and
-  reviewers get it wrong.** In one dispatch batch, two independent teammates
-  (`crows-nest#167`, `pbswi#226`) each tagged a `Medium` finding but wrote
+  reviewers get it wrong.** In one dispatch batch, two independent teammates,
+  on PRs in two private repos, each tagged a `Medium` finding but wrote
   `"outcome":"nits"` in the record instead of `"blocker"` — likely reading "nits" as
   "this finding feels minor" rather than the strict taxonomy (any High/Medium →
   blocker, regardless of how small the underlying issue reads). The GitHub *label* was
@@ -156,15 +156,15 @@
   trust the label over the record's `outcome` field when the two might disagree.
 - **Don't recommend `CronCreate` as pr-watch's scheduling mechanism — it's session-scoped.**
   An earlier edit to this SKILL.md's "Typical use" section suggested defaulting to
-  `CronCreate` instead of a bare `/loop` to dodge the cache-TTL cost (see
-  [[feedback-loop-interval-cache-ttl]]). A pr-watch reviewer teammate caught this as
+  `CronCreate` instead of a bare `/loop` to dodge the cache-TTL cost (citing
+  a private memory note). A pr-watch reviewer teammate caught this as
   wrong on its own PR: `CronCreate` jobs are session-only (die when the session exits)
   and auto-expire after 7 days regardless — directly contradicting "listen all day," and
   not actually what the cited memory recommends (that memory says an explicit sub-60m
   `/loop` interval, never `CronCreate`). The **real** fix for the idle-tick cost is
-  already designed: [[project-pr-watch-daemon]] — a launchd job that runs `pr_scan.py`
-  outside the model entirely and only spins up Claude when there's real work (spec on
-  branch `feat/pr-watch-daemon` in `the-lodge`, approved, not yet implemented). Until
+  already designed: a launchd job that runs `pr_scan.py`
+  outside the model entirely and only spins up Claude when there's real work (spec
+  approved in a private repo, not yet implemented). Until
   that daemon exists, the interim guidance is an explicit sub-60m `/loop` interval, not
   `CronCreate`.
 - **"Inline-Leader review is the reliable default" (an earlier entry above) is stale —
@@ -173,7 +173,7 @@
   `/loop` run right after) dispatched 20+ reviewer teammates across many ticks with
   **zero** silent-teammate failures — every dispatch posted within ~1-2 minutes and was
   independently re-verified against GitHub. Per the user's explicit 2026-08-11
-  correction ([[feedback-pr-watch-loop-norms]]): **default to spawning one Sonnet
+  correction: **default to spawning one Sonnet
   reviewer teammate per PR and keep the Leader supervisory** — verify markers/labels
   on-thread, take a review over inline only if a teammate's marker hasn't landed within
   ~2 min. Don't revert to reviewing inline by default on the strength of that older
@@ -210,7 +210,7 @@
 <!-- 2026-08-27: structured-entry format begins here -->
 
 ## A PR opened before the workflow existed will not pick it up (fleet rollout, 2026-08-27)
-**What went wrong:** After committing `.github/workflows/claude-code-review.yml` to `machine-ops` main, adding the `claude-review` label to the already-open PR #10 produced **no run at all**. The workflow was registered and `active`, the label was applied, and nothing happened. Removing and re-adding the same label fired it immediately.
+**What went wrong:** After committing `.github/workflows/claude-code-review.yml` to a private repo's main, adding the `claude-review` label to an already-open PR produced **no run at all**. The workflow was registered and `active`, the label was applied, and nothing happened. Removing and re-adding the same label fired it immediately.
 **Why it happened:** for `pull_request` events GitHub evaluates the workflow from the PR's **merge ref** (head merged into base). A PR opened before the file landed on base carries a merge ref computed without it, and GitHub does not recompute on its own just because base moved. The first `labeled` event was therefore evaluated against a workflow set that did not include the new file. The second one, arriving after the ref had been refreshed, saw it.
 **Don't:** conclude a freshly rolled-out workflow is broken because an existing PR ignores it — and don't go debugging scopes, secrets, or `workflow.state` (all three looked correct here). **Do:** force a fresh event — remove and re-add the label, push a commit, or close/reopen — then check again. This affects every in-flight PR in a fleet rollout, not just one: 45 repos adopted this workflow in one pass, and every PR already open in them has the same stale merge ref.
 
