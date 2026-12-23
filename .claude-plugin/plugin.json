@@ -1,6 +1,6 @@
 {
   "name": "github-actions",
-  "description": "💻 CODE ONLY · The session loop (start, wrap-up) and the PR loop (ship-pr, pr-watch) from .claude/skills/, packaged as a plugin.",
+  "description": "💻 CODE ONLY · The session loop (start, wrap-up), the PR loop (ship-pr, pr-watch) and three GitHub housekeeping skills (audit-ci, variant-pr-set, tag-repos) from .claude/skills/, packaged as a plugin.",
   "author": {
     "name": "Mark Riechers"
   },
@@ -11,6 +11,9 @@
     "./.claude/skills/start",
     "./.claude/skills/wrap-up",
     "./.claude/skills/ship-pr",
-    "./.claude/skills/pr-watch"
+    "./.claude/skills/pr-watch",
+    "./.claude/skills/audit-ci",
+    "./.claude/skills/variant-pr-set",
+    "./.claude/skills/tag-repos"
   ]
 }
