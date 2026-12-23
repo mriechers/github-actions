@@ -70,6 +70,33 @@ class RemoteParsing(unittest.TestCase):
             self.assertIsNone(audit_ci._git_remote_nwo(d))
 
 
+class AuditRepo(unittest.TestCase):
+    """A failed GitHub lookup must be marked, never returned as an empty audit."""
+
+    def run_with(self, answers):
+        calls = iter(answers)
+        original = audit_ci.gh_json
+        audit_ci.gh_json = lambda args, default=None: next(calls)
+        try:
+            return audit_ci.audit_repo("o/x")
+        finally:
+            audit_ci.gh_json = original
+
+    def test_failed_repo_lookup_is_unreachable(self):
+        self.assertEqual(self.run_with([None]).error, "unreachable")
+
+    def test_failed_workflow_lookup_is_unreachable(self):
+        self.assertEqual(self.run_with([{"archived": False}, None]).error, "unreachable")
+
+    def test_archived_is_still_archived(self):
+        self.assertEqual(self.run_with([{"archived": True}]).error, "archived")
+
+    def test_repo_with_no_workflows_has_no_error(self):
+        audit = self.run_with([{"archived": False}, []])
+        self.assertIsNone(audit.error)
+        self.assertEqual(audit.workflows, [])
+
+
 class Analyze(unittest.TestCase):
     def audits(self):
         a = audit_ci.RepoAudit(repo="o/a", workflows=[workflow("o/a", "pytest", passed=6)])
@@ -91,6 +118,16 @@ class Analyze(unittest.TestCase):
         self.assertEqual(r["active_repos"], 4)
         self.assertEqual(r["repos_archived"], ["o/old"])
         self.assertEqual(r["repos_no_ci"], ["o/none"])
+        self.assertEqual(r["repos_with_ci"], 3)
+        self.assertEqual(r["repos_unreachable"], [])
+
+    def test_unreachable_repo_is_not_counted_as_no_ci(self):
+        gone = audit_ci.RepoAudit(repo="o/gone", error="unreachable")
+        r = audit_ci.analyze(self.audits() + [gone])
+        self.assertEqual(r["repos_unreachable"], ["o/gone"])
+        self.assertEqual(r["repos_no_ci"], ["o/none"])
+        self.assertEqual(r["total_repos"], 6)
+        self.assertEqual(r["active_repos"], 4)
         self.assertEqual(r["repos_with_ci"], 3)
 
     def test_universal_needs_three_repos(self):

@@ -173,13 +173,17 @@ def audit_repo(repo: str, runs_per_workflow: int = 30) -> RepoAudit:
     # Skip archived repos — they don't need CI rollout work.
     meta = gh_json(["api", f"repos/{repo}", "--jq", "{archived, topics}"], default=None)
     if meta is None:
+        # Lookup failed (no access, 404, network). Say so; an empty audit
+        # would otherwise be reported as "this repo has no CI".
+        audit.error = "unreachable"
         return audit
     if meta.get("archived"):
         audit.error = "archived"
         return audit
     workflows = gh_json(["api", f"repos/{repo}/actions/workflows", "--jq", ".workflows"], default=None)
     if workflows is None:
-        # Repo may have Actions disabled, no perms, or 404. Don't error loudly.
+        # Actions disabled, no permission, or 404. Not the same as "no CI".
+        audit.error = "unreachable"
         return audit
 
     for wf in workflows:
@@ -224,6 +228,7 @@ def analyze(audits: list[RepoAudit]) -> dict:
     suspicious_inactive: list[Workflow] = []
     repos_no_ci: list[str] = []
     repos_archived: list[str] = []
+    repos_unreachable: list[str] = []
 
     # Workflows that legitimately always pass and shouldn't be flagged as suspicious.
     EXPECTED_ALWAYS_PASS = (
@@ -234,6 +239,9 @@ def analyze(audits: list[RepoAudit]) -> dict:
     for a in audits:
         if a.error == "archived":
             repos_archived.append(a.repo)
+            continue
+        if a.error == "unreachable":
+            repos_unreachable.append(a.repo)
             continue
         if not a.workflows:
             repos_no_ci.append(a.repo)
@@ -262,11 +270,12 @@ def analyze(audits: list[RepoAudit]) -> dict:
         [(c, list(cat_to_repos[c])[0], cat_to_workflows[c]) for c in cat_to_repos if len(cat_to_repos[c]) == 1],
     )
 
-    active_total = total_repos - len(repos_archived)
+    active_total = total_repos - len(repos_archived) - len(repos_unreachable)
     return {
         "total_repos": total_repos,
         "active_repos": active_total,
         "repos_archived": repos_archived,
+        "repos_unreachable": repos_unreachable,
         "repos_with_ci": active_total - len(repos_no_ci),
         "repos_no_ci": repos_no_ci,
         "categories": {c: sorted(cat_to_repos[c]) for c in CATEGORIES if c in cat_to_repos},
@@ -286,6 +295,9 @@ def print_report(analysis: dict, audits: list[RepoAudit]) -> None:
     print(f"\nCI Audit — {analysis['total_repos']} repos discovered")
     print(sep)
     print(f"  Archived (skipped):    {len(analysis['repos_archived'])}")
+    print(f"  Could not read:        {len(analysis['repos_unreachable'])}")
+    for r in analysis["repos_unreachable"]:
+        print(f"             - {r}")
     print(f"  Active repos:          {analysis['active_repos']}")
     print(f"    With CI:             {analysis['repos_with_ci']}")
     print(f"    No CI:               {len(analysis['repos_no_ci'])}")
@@ -372,6 +384,13 @@ Scanned **{analysis['total_repos']} repos** across `~/Developer/`. **{analysis['
     if analysis["repos_no_ci"]:
         lines.append("## Repos with no CI\n\n")
         for r in analysis["repos_no_ci"]:
+            lines.append(f"- `{r}`\n")
+        lines.append("\n")
+
+    if analysis["repos_unreachable"]:
+        lines.append("## Repos that could not be read\n\n")
+        lines.append("The GitHub lookup failed (no access, Actions disabled, or not found). These are not counted as having no CI.\n\n")
+        for r in analysis["repos_unreachable"]:
             lines.append(f"- `{r}`\n")
         lines.append("\n")
 
@@ -469,6 +488,7 @@ def main() -> int:
             "total_repos": analysis["total_repos"],
             "repos_with_ci": analysis["repos_with_ci"],
             "repos_no_ci": analysis["repos_no_ci"],
+            "repos_unreachable": analysis["repos_unreachable"],
             "categories": analysis["categories"],
             "universal": [(c, r) for c, r in analysis["universal"]],
             "unique": [(c, r, [asdict(w) for w in wfs]) for c, r, wfs in analysis["unique"]],

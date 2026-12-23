@@ -85,6 +85,7 @@ After running, you've got the data to make a few decisions:
 ## Categorization caveats
 
 - **Heuristic-based**, not perfect. A workflow named "ci.yml" with a generic name will land in `test` if it mentions tests, `other` if not. Re-run with `--repo` and inspect the workflow file directly if categorization looks off.
+- **The `typecheck` rule is broad.** Any workflow with the word "type" or "types" in its name or path lands in `typecheck`, so "Generate types" or a `content-types` path is counted there. `typecheck` is tested before `test` and `build`, so it wins.
 - **Pre-commit / monolithic workflows** — many repos run a single workflow that does lint + format + typecheck via pre-commit hooks. This shows up as one category (probably `lint` or `other`), not three. Worth knowing when interpreting "we don't have typecheck anywhere."
 - **Reusable workflows called via `uses:`** — counted from the calling workflow's name, not the underlying reusable. If you standardize via reusables, the audit will show consumer-side usage.
 
