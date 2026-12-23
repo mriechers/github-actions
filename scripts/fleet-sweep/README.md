@@ -107,6 +107,23 @@ that touches them.
 A Claude Code hook prints a reminder pointing here whenever a session creates
 a repo. It only reminds; enrolling stays a human-run step.
 
+## Giving repos the review App's credentials
+
+Without `REVIEW_APP_ID` and `REVIEW_APP_PRIVATE_KEY`, a repo's reviews post as
+`github-actions[bot]` and cannot formally approve. Personal-account repos need their
+own copy, and so do private repos in a GitHub Free organization.
+
+```bash
+scripts/fleet-sweep/app-credentials.sh owner/a owner/b          # preview, writes nothing
+DRY=0 scripts/fleet-sweep/app-credentials.sh owner/a owner/b    # write
+```
+
+It reads the ID from this repo's own variable and the key from `get-secret.sh`, and
+stops before any write unless GitHub accepts the key for that App. It skips repos that
+are already set, and any where the App is not installed. It cannot read a key a repo
+already holds, so it does not detect a wrong one. Like the sweep, it is a fleet write:
+Mark runs it.
+
 ## Scope is derived, not committed
 
 `scope.sh` enumerates the owners in `owners.txt`, drops archived repos, forks
