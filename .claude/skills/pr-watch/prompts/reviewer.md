@@ -110,8 +110,10 @@ No `voice` in the payload: write in your default register.
    context. Open your comment by reconciling them — which are **resolved**, which are
    **still open** — then add anything new the latest commit introduced. If everything is
    resolved and nothing new is wrong, say the PR looks ready to merge.
-5. **Post exactly one comment**, ending with the two protocol records. Generate the
-   markers with `pr_record` — never hand-write the JSON:
+5. **Post exactly one comment**, opening with the agent line and ending with the two
+   protocol records. You post through the user's own GitHub login, so the agent line is
+   what tells readers the user did not write it. Keep it as the first line in any voice.
+   Generate the markers with `pr_record` — never hand-write the JSON:
    ```bash
    cd <skill_dir>/scripts && python3 - <<'PY'
    import pr_record, datetime
@@ -137,6 +139,8 @@ No `voice` in the payload: write in your default register.
    Append the two printed markers to the end of your comment body, then post:
    ```bash
    gh pr comment <pr_number> --repo <repo> --body-file - <<'BODY'
+   🤖 **Agent comment** (pr-watch)
+
    ## pr-watch review
 
    <your findings>
