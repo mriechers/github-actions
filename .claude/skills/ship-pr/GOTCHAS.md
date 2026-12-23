@@ -223,3 +223,11 @@ git push origin --delete <deleted-base-branch>                     # 6. drop the
 **What went wrong:** after pushing round-1 fixes and re-adding `claude-review`, I started a background wait that exited when any `review:*` label was present. `review:nits` from the previous head was still on the PR, so the wait exited on its first poll. Its replacement waited for the "Claude Code Review" run on the new head to complete. That run concluded `skipped`, yet a formal APPROVED review with a `pr-review:v1` record (`reviewed_sha` = head) had already landed.
 **Why it happened:** a label carries no SHA. The run's conclusion doesn't tell you whether a review was posted either, because the verdict can come from a different job than the one you watched.
 **Don't:** gate a wait on label presence, or on a workflow run's status. **Do:** set `review:re-review` after the push (step 6), then poll `pr_status.py` (step 7). It compares the review's `reviewed_sha`, or a formal review's commit, with the head. If it says commits landed after the review, the label is from the old head.
+
+## A re-review can raise a finding you already contested in the thread (2026-12-22)
+
+**What went wrong:** a PR reply explained, with a source, why a finding was wrong. The next review raised the same finding under a new id, and the PR stayed at `review:nits`. It was approved a round later, after the same reason went into a code comment beside the line.
+
+**Why:** the reviewer judges the diff, and may not weigh earlier replies. The new id also means a disposition record on the old one doesn't match it.
+
+**Don't** rely on the PR reply alone when you contest a finding about code that looks wrong but is right. Reply, and in the same push add a short comment at that line saying why it is right. If a reviewer misread it, the next reader may too.
