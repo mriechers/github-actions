@@ -70,8 +70,10 @@ done
 ## Querying a variant set
 
 ```bash
-# All open variant sets in a repo
-gh pr list -R <repo> --label "variant-set" --state open
+# All open variant sets in a repo. GitHub matches labels exactly, so
+# --label "variant-set" would miss "variant-set:<slug>"; filter on the prefix.
+gh pr list -R <repo> --state open --json number,title,labels \
+  --jq '.[] | select(any(.labels[]; .name | startswith("variant-set:"))) | "#\(.number) \(.title)"'
 
 # A specific set
 gh pr list -R <repo> --label "variant-set:yt-overview" --state open
@@ -79,7 +81,8 @@ gh pr list -R <repo> --label "variant-set:yt-overview" --state open
 # Cross-repo across the workspace
 OWNER="octo-org"
 for r in $(gh repo list "$OWNER" --json name -q '.[].name'); do
-  count=$(gh pr list -R "$OWNER/$r" --label "variant-set" --state open --json number -q '. | length' 2>/dev/null || echo 0)
+  count=$(gh pr list -R "$OWNER/$r" --state open --json labels \
+    -q '[.[] | select(any(.labels[]; .name | startswith("variant-set:")))] | length' 2>/dev/null || echo 0)
   [ "$count" -gt 0 ] && echo "$r: $count open variant PRs"
 done
 ```

@@ -161,6 +161,7 @@ class Workflow:
     runs_fail: int = 0
     runs_other: int = 0  # cancelled, skipped, etc.
     pass_rate: Optional[float] = None  # None when no runs
+    runs_error: bool = False  # run history could not be fetched
 
 @dataclass
 class RepoAudit:
@@ -199,7 +200,11 @@ def audit_repo(repo: str, runs_per_workflow: int = 30) -> RepoAudit:
         runs = gh_json([
             "api", f"repos/{repo}/actions/workflows/{w.id}/runs",
             "--jq", f".workflow_runs | .[0:{runs_per_workflow}] | map({{conclusion, status}})"
-        ], default=[]) or []
+        ], default=None)
+        if runs is None:
+            # Lookup failed. Zero runs here means "unknown", not "never triggered".
+            w.runs_error = True
+            runs = []
 
         for r in runs:
             conc = r.get("conclusion")
@@ -229,6 +234,7 @@ def analyze(audits: list[RepoAudit]) -> dict:
     repos_no_ci: list[str] = []
     repos_archived: list[str] = []
     repos_unreachable: list[str] = []
+    runs_unreadable: list[Workflow] = []
 
     # Workflows that legitimately always pass and shouldn't be flagged as suspicious.
     EXPECTED_ALWAYS_PASS = (
@@ -249,7 +255,9 @@ def analyze(audits: list[RepoAudit]) -> dict:
         for w in a.workflows:
             cat_to_repos[w.category].add(a.repo)
             cat_to_workflows[w.category].append(w)
-            if w.runs_total == 0:
+            if w.runs_error:
+                runs_unreadable.append(w)
+            elif w.runs_total == 0:
                 suspicious_inactive.append(w)
             else:
                 decided = w.runs_pass + w.runs_fail
@@ -284,6 +292,7 @@ def analyze(audits: list[RepoAudit]) -> dict:
         "suspicious_always_pass": suspicious_always_pass,
         "suspicious_always_fail": suspicious_always_fail,
         "suspicious_inactive": suspicious_inactive,
+        "runs_unreadable": runs_unreadable,
         "all_workflows": [w for a in audits for w in a.workflows],
     }
 
@@ -360,6 +369,13 @@ def print_report(analysis: dict, audits: list[RepoAudit]) -> None:
             print(f"      {w.repo} — {w.name} [{w.category}] state={w.state}")
         if len(si) > 15:
             print(f"      ... and {len(si) - 15} more")
+    ru = analysis["runs_unreadable"]
+    if ru:
+        print(f"  Run history could not be read (not counted as inactive):")
+        for w in ru[:15]:
+            print(f"      {w.repo} — {w.name} [{w.category}]")
+        if len(ru) > 15:
+            print(f"      ... and {len(ru) - 15} more")
     print()
 
 
@@ -436,6 +452,12 @@ Scanned **{analysis['total_repos']} repos** across `~/Developer/`. **{analysis['
         for w in sf:
             lines.append(f"- `{w.repo}` · **{w.name}** ({w.category}) — {w.runs_fail}/{w.runs_fail}\n")
         lines.append("\n")
+    ru = analysis["runs_unreadable"]
+    if ru:
+        lines.append("### Run history could not be read\n\n")
+        for w in ru:
+            lines.append(f"- `{w.repo}` · **{w.name}** ({w.category})\n")
+        lines.append("\n")
     if si:
         lines.append("### Inactive (workflow defined, never triggered)\n\n")
         for w in si:
@@ -495,6 +517,7 @@ def main() -> int:
             "suspicious_always_pass": [asdict(w) for w in analysis["suspicious_always_pass"]],
             "suspicious_always_fail": [asdict(w) for w in analysis["suspicious_always_fail"]],
             "suspicious_inactive": [asdict(w) for w in analysis["suspicious_inactive"]],
+            "runs_unreadable": [asdict(w) for w in analysis["runs_unreadable"]],
             "audits": [{"repo": a.repo, "workflows": [asdict(w) for w in a.workflows]} for a in audits],
         }
         print(json.dumps(json_obj, indent=2))

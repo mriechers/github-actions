@@ -91,6 +91,18 @@ class AuditRepo(unittest.TestCase):
     def test_archived_is_still_archived(self):
         self.assertEqual(self.run_with([{"archived": True}]).error, "archived")
 
+    def test_failed_runs_lookup_is_flagged_on_the_workflow(self):
+        wf = {"id": 7, "name": "pytest", "path": ".github/workflows/t.yml", "state": "active"}
+        audit = self.run_with([{"archived": False}, [wf], None])
+        self.assertIsNone(audit.error)
+        self.assertTrue(audit.workflows[0].runs_error)
+        self.assertEqual(audit.workflows[0].runs_total, 0)
+
+    def test_empty_run_history_is_not_an_error(self):
+        wf = {"id": 7, "name": "pytest", "path": ".github/workflows/t.yml", "state": "active"}
+        audit = self.run_with([{"archived": False}, [wf], []])
+        self.assertFalse(audit.workflows[0].runs_error)
+
     def test_repo_with_no_workflows_has_no_error(self):
         audit = self.run_with([{"archived": False}, []])
         self.assertIsNone(audit.error)
@@ -120,6 +132,14 @@ class Analyze(unittest.TestCase):
         self.assertEqual(r["repos_no_ci"], ["o/none"])
         self.assertEqual(r["repos_with_ci"], 3)
         self.assertEqual(r["repos_unreachable"], [])
+
+    def test_unreadable_run_history_is_not_inactive(self):
+        w = workflow("o/z", "pytest")
+        w.runs_error = True
+        r = audit_ci.analyze([audit_ci.RepoAudit(repo="o/z", workflows=[w])])
+        self.assertEqual(r["runs_unreadable"], [w])
+        self.assertEqual(r["suspicious_inactive"], [])
+        self.assertEqual(r["categories"], {"test": ["o/z"]})
 
     def test_unreachable_repo_is_not_counted_as_no_ci(self):
         gone = audit_ci.RepoAudit(repo="o/gone", error="unreachable")
