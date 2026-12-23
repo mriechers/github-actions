@@ -50,8 +50,8 @@ found by accident.
 `enrollment-audit.sh` closes the *noticing* half of that gap. It is read-only,
 costs one directory listing per repo, and reports repos with none of the stubs,
 repos with some, repos that have all three but no `CLAUDE_CODE_OAUTH_TOKEN`
-(inert -- the workflows run and error), and sweep PRs left open on protected
-repos. Run it by hand when you want the answer. A weekly workflow used to run
+(inert -- the workflows run and error), repos with no `claude-review` label (a
+second review cannot be requested), and sweep PRs left open on protected repos. Run it by hand when you want the answer. A weekly workflow used to run
 it, but that needed a token that was never configured, so it failed every week
 from the day it was added and was removed.
 

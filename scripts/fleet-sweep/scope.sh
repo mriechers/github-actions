@@ -55,6 +55,10 @@ for owner in "${OWNERS[@]}"; do
     echo "ERROR: could not list repos for '$owner' — check auth and the owner name" >&2
     exit 1
   fi
+  # A renamed or mistyped owner lists as empty, not as an error, so a whole
+  # organization can leave the scope unnoticed. Warn rather than fail: an owner
+  # with no repos yet is legitimate.
+  [ -n "$listing" ] || echo "WARNING: owner '$owner' has no repos — renamed, or misspelled in $OWNERS_FILE?" >&2
 
   while IFS=$'\t' read -r repo is_fork branch; do
     [ -n "$repo" ] || continue
