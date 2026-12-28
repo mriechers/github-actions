@@ -1,0 +1,166 @@
+name: Pin bump (reusable)
+
+# A plugin that a marketplace pins to a commit of its own repo ships only when
+# the pin moves. This looks for plugin files that changed since the pinned
+# commit and opens a pull request in the marketplace that moves the pin. It
+# never merges: merging that pull request is the release, and a person does it
+# after reading what changed.
+#
+# All script, no model: scripts/pin-bump/bump_pin.py decides and edits. It moves
+# the sha and the "@ <short sha>" at the end of the entry's description, and
+# nothing else. Run the same script locally, changing nothing, with
+#
+#   python3 scripts/pin-bump/bump_pin.py <plugin> --check \
+#     --marketplace /path/to/marketplace-repo/.claude-plugin/marketplace.json
+#
+# Credentials: a GitHub App installed on the marketplace repo and on every
+# plugin repo, with contents: read and pull_requests: write. Its token reads
+# the plugin repos (they may be private) and opens the pull request, so the
+# marketplace's own checks run on it; a pull request opened with the built-in
+# token would not start them. The branch is pushed with the built-in token.
+#
+# Consumers add .github/workflows/pin-bump.yml:
+#
+#   name: Pin bump
+#   on:
+#     schedule:
+#       - cron: "17 13 * * *"
+#     workflow_dispatch:
+#   jobs:
+#     bump:
+#       permissions:
+#         contents: write
+#       uses: mriechers/github-actions/.github/workflows/pin-bump.yml@<sha>
+#       with:
+#         plugins: '["plugin-a", "plugin-b"]'
+#         github_app_id: ${{ vars.REVIEW_APP_ID }}
+#       secrets:
+#         github_app_private_key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
+#
+# Pin a full commit SHA. The script is checked out at the same commit as this
+# workflow, so the pin covers both. List only plugins released from their
+# repo's default branch; one released by tag or by hand stays off the list.
+
+on:
+  workflow_call:
+    inputs:
+      plugins:
+        description: JSON list of plugin names, as they appear in the marketplace file.
+        required: true
+        type: string
+      github_app_id:
+        description: App ID of the GitHub App that reads the plugin repos and opens the pull request.
+        required: true
+        type: string
+      runs-on:
+        description: Runner label. Needs python3, git and gh, which ubuntu-latest has.
+        required: false
+        type: string
+        default: ubuntu-latest
+    secrets:
+      github_app_private_key:
+        description: Private key of that GitHub App.
+        required: true
+
+jobs:
+  bump:
+    name: bump (${{ matrix.plugin }})
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions:
+      contents: write   # push the branch to the marketplace repo
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(inputs.plugins) }}
+    steps:
+      - name: Checkout the marketplace
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+
+      # The script comes from this repo at the commit the caller pinned.
+      - name: Checkout the bump script
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          repository: mriechers/github-actions
+          ref: ${{ github.job_workflow_sha }}
+          path: .pin-bump
+          sparse-checkout: scripts/pin-bump
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349  # v2.2.2
+        with:
+          app-id: ${{ inputs.github_app_id }}
+          private-key: ${{ secrets.github_app_private_key }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Look for plugin changes and move the pin
+        id: bump
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PLUGIN: ${{ matrix.plugin }}
+        run: python3 .pin-bump/scripts/pin-bump/bump_pin.py "$PLUGIN"
+
+      - name: Push the branch
+        id: push
+        if: steps.bump.outputs.moved == 'true'
+        env:
+          PLUGIN: ${{ matrix.plugin }}
+          NEW: ${{ steps.bump.outputs.new }}
+          REPO: ${{ steps.bump.outputs.repo }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          branch="chore/pin-${PLUGIN}-${NEW:0:7}"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            # Say so when nothing is open for it: a pull request closed without merging
+            # would otherwise be skipped in silence on every run.
+            if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+              echo "::warning::$branch exists but has no open pull request. The pin was not moved. Delete the branch to let this workflow open a new one, or bump the pin by hand."
+            else
+              echo "$branch already has an open pull request."
+            fi
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add .claude-plugin/marketplace.json
+          git commit -m "Pin ${PLUGIN} to ${REPO} ${NEW:0:7}"
+          git push origin "$branch"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open the pull request
+        if: steps.push.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PLUGIN: ${{ matrix.plugin }}
+          OLD: ${{ steps.bump.outputs.old }}
+          NEW: ${{ steps.bump.outputs.new }}
+          REPO: ${{ steps.bump.outputs.repo }}
+          FILES: ${{ steps.bump.outputs.files }}
+          BRANCH: ${{ steps.push.outputs.branch }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          {
+            echo "Opened by the Pin bump workflow (script, no model)."
+            echo
+            echo "Moves the \`${PLUGIN}\` pin from \`${OLD:0:7}\` to \`${NEW:0:7}\`."
+            echo "Merging this is the release: machines get it at their next plugin update."
+            echo
+            echo "Everything that changed: https://github.com/${REPO}/compare/${OLD}...${NEW}"
+            echo
+            echo "Plugin files changed:"
+            echo
+            echo "$FILES"
+            echo
+            echo "**Before merging:** the pin and the short commit in the description were updated"
+            echo "by script. The rest of the description was not. If a skill was added, removed or"
+            echo "renamed, or what the plugin changes on a machine or sends off it is different,"
+            echo "edit the description on this branch first: it is the only text shown at install."
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --base "$BASE" --head "$BRANCH" \
+            --title "Pin ${PLUGIN} to ${REPO} ${NEW:0:7}" --body-file "$RUNNER_TEMP/body.md"

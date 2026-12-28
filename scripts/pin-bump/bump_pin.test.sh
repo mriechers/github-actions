@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Tests for bump_pin.py's own logic. No network: the GitHub calls are not exercised here.
+set -euo pipefail
+cd "$(dirname "$0")"
+python3 - <<'PY'
+import json, bump_pin as b
+
+OLD, NEW = "a" * 40, "b" * 40
+doc = {"plugins": [
+    {"name": "local", "source": "./plugins/local", "description": "Local."},
+    {"name": "sub", "source": {"source": "git-subdir", "url": "https://github.com/o/r.git", "path": "plugins/sub",
+                               "ref": "main", "sha": OLD},
+     "description": "💻 Does things. Pinned to o/r @ aaaaaaa, path plugins/sub."},
+    {"name": "whole", "source": {"source": "github", "repo": "o/w", "sha": "c" * 40}, "description": "Whole repo."},
+]}
+text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+
+# Only the one sha and the short sha in that plugin's description change.
+out = b.rewrite(text, "sub", OLD, NEW)
+changed = [(x, y) for x, y in zip(text.splitlines(), out.splitlines()) if x != y]
+assert len(changed) == 2, changed
+after = json.loads(out)["plugins"]
+assert after[1]["source"]["sha"] == NEW and after[1]["description"].endswith("@ bbbbbbb, path plugins/sub.")
+assert after[0] == doc["plugins"][0] and after[2] == doc["plugins"][2]
+assert "💻" in out   # real characters stay; nothing is re-encoded
+
+# A pin that is not the one expected is refused instead of guessed at.
+try:
+    b.rewrite(text, "sub", "d" * 40, NEW)
+    raise SystemExit("rewrite accepted a sha the entry is not pinned to")
+except ValueError:
+    pass
+
+assert b.source_of(doc["plugins"][1]) == ("o/r", "plugins/sub", "main")
+assert b.source_of(doc["plugins"][2]) == ("o/w", "", "")
+try:
+    b.source_of(doc["plugins"][0])
+    raise SystemExit("a local plugin was treated as pinned")
+except ValueError:
+    pass
+
+files = ["plugins/sub/a.md", "plugins/subway/b.md", "README.md"]
+assert b.changed_under(files, "plugins/sub") == ["plugins/sub/a.md"]   # a sibling folder is not the plugin
+assert b.changed_under(files, "") == files
+print("bump_pin: ok")
+PY
