@@ -64,9 +64,9 @@ on:
       engine-ref:
         description: >-
           Override the ref this workflow's engine is checked out from. Empty
-          uses github.job_workflow_sha, so a re-pin moves the workflow and its
-          engine together, atomically. A fallback for the case where
-          job_workflow_sha regresses.
+          uses job.workflow_sha (the commit the caller pinned), so a re-pin
+          moves the workflow and its engine together. The run stops if both
+          are empty.
         required: false
         type: string
         default: ''
@@ -98,13 +98,28 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # job.workflow_sha is the commit of this workflow file as the
+      # caller referenced it. (github.job_workflow_sha, used here before, is
+      # empty at run time; checkout then fell back to the default branch
+      # without saying so.) Stop when neither it nor the
+      # override names a ref.
+      - name: Require a ref for the curation engine
+        env:
+          REF: ${{ inputs.engine-ref != '' && inputs.engine-ref || job.workflow_sha }}
+        run: |
+          if [ -z "$REF" ]; then
+            echo "::error::No ref for the curation engine: job.workflow_sha is empty and engine-ref is not set. Refusing to fall back to the default branch."
+            exit 1
+          fi
+          echo "curation engine ref: $REF"
+
       - name: Checkout curation engine
         # Same SHA the consumer pinned this workflow to, so the engine and the
         # workflow that drives it can never disagree about their contract.
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          repository: mriechers/github-actions
-          ref: ${{ inputs.engine-ref != '' && inputs.engine-ref || github.job_workflow_sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ inputs.engine-ref != '' && inputs.engine-ref || job.workflow_sha }}
           path: .engine
           fetch-depth: 1
           persist-credentials: false
