@@ -31,6 +31,16 @@ try:
 except ValueError:
     pass
 
+# A description the file spells with escapes is left alone, and the script says so.
+import contextlib, io
+escaped = json.dumps(doc, indent=2)   # ensure_ascii: the emoji becomes \ud83d\udcbb
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    out2 = b.rewrite(escaped, "sub", OLD, NEW)
+sub2 = json.loads(out2)["plugins"][1]
+assert sub2["source"]["sha"] == NEW and "@ aaaaaaa" in sub2["description"]
+assert "::warning::sub:" in err.getvalue() and "aaaaaaa" in err.getvalue()
+
 assert b.source_of(doc["plugins"][1]) == ("o/r", "plugins/sub", "main")
 assert b.source_of(doc["plugins"][2]) == ("o/w", "", "")
 try:

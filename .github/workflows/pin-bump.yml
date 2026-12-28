@@ -38,8 +38,16 @@ name: Pin bump (reusable)
 #         github_app_private_key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
 #
 # Pin a full commit SHA. The script is checked out at the same commit as this
-# workflow (job.workflow_sha), and the run fails if it is not, so the pin covers both. List only plugins released from their
-# repo's default branch; one released by tag or by hand stays off the list.
+# workflow (job.workflow_sha), and the run fails if it is not, so the pin
+# covers both.
+#
+# List only plugins released from their repo's default branch; one released by
+# tag or by hand stays off the list. The list needs at least one name: an empty
+# list makes an empty matrix, which fails the run.
+#
+# One open pull request per plugin. While one is open, a newer commit in the
+# plugin repo opens nothing and the run warns: merge or close the open one, and
+# the next run moves the pin to the newest commit.
 
 on:
   workflow_call:
@@ -137,6 +145,15 @@ jobs:
         run: |
           branch="chore/pin-${PLUGIN}-${NEW:0:7}"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          # A second pull request for the same plugin would edit the same two lines
+          # as the first and conflict with it.
+          other="$(gh pr list --state open --limit 200 --json headRefName --jq '.[].headRefName' \
+            | grep -E "^chore/pin-${PLUGIN}-[0-9a-f]{7}$" | grep -vxF "$branch" | head -n 1 || true)"
+          if [ -n "$other" ]; then
+            echo "::warning::$other is already open for ${PLUGIN}, and ${REPO} has moved on to ${NEW:0:7}. Nothing was opened. Merge or close that pull request and the next run moves the pin to the newest commit."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
             # Say so when nothing is open for it: a pull request closed without merging
             # would otherwise be skipped in silence on every run.
@@ -180,8 +197,9 @@ jobs:
             echo
             echo "$FILES"
             echo
-            echo "**Before merging:** the pin and the short commit in the description were updated"
-            echo "by script. The rest of the description was not. If a skill was added, removed or"
+            echo "**Before merging:** the pin was moved by script, and so was the short commit in"
+            echo "the description if this pull request's diff shows it. The rest of the description"
+            echo "was not touched. If a skill was added, removed or"
             echo "renamed, or what the plugin changes on a machine or sends off it is different,"
             echo "edit the description on this branch first: it is the only text shown at install."
           } > "$RUNNER_TEMP/body.md"

@@ -83,8 +83,15 @@ def rewrite(text: str, name: str, old: str, new: str) -> str:
     # "Pinned to owner/repo @ 572acf9" in the description names the same commit.
     desc_old = json.dumps(entry["description"], ensure_ascii=False)
     desc_new = desc_old.replace(f"@ {old[:7]}", f"@ {new[:7]}")
-    if desc_old != desc_new and out.count(desc_old) == 1:
-        out = out.replace(desc_old, desc_new)
+    if desc_old != desc_new:
+        if out.count(desc_old) == 1:
+            out = out.replace(desc_old, desc_new)
+        else:
+            # The file spells the description differently from json.dumps (escaped
+            # characters, say). The sha still moves; say the description did not.
+            print(f"::warning::{name}: the description names {old[:7]} but its text was not "
+                  f"found as written, so it still says {old[:7]}. Edit it by hand.",
+                  file=sys.stderr)
     json.loads(out)   # still a JSON file, or raise
     return out
 
