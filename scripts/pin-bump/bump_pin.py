@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -41,6 +42,30 @@ def source_of(entry: dict) -> tuple[str, str, str]:
 def changed_under(files: list[str], path: str) -> list[str]:
     """The files that belong to the plugin: everything, or only what sits under its folder."""
     return [f for f in files if not path or f == path or f.startswith(path + "/")]
+
+
+COMPARE_FILE_CAP = 300   # the compare API lists at most this many files
+
+
+def judge(old: str, status: str, compared: list[dict], head: str, sub: str) -> tuple[bool, str, list[str], bool]:
+    """(moved, new sha, plugin files changed, file list truncated) from one compare result.
+
+    ``compared`` is the compare API's ``files``. A rename counts under both names, so a file
+    moved out of the plugin's folder is still a change to the plugin.
+    """
+    if status == "identical":
+        return False, old, [], False
+    if status != "ahead":
+        raise ValueError(f"the branch is '{status}' relative to the pin {old[:7]}; a person should look")
+    names: list[str] = []
+    for f in compared:
+        for n in (f.get("previous_filename"), f.get("filename")):
+            if n and n not in names:
+                names.append(n)
+    files = changed_under(names, sub)
+    truncated = len(compared) >= COMPARE_FILE_CAP
+    # Past the cap the list is incomplete, so assume the plugin changed.
+    return bool(files) or truncated, head, files, truncated
 
 
 def rewrite(text: str, name: str, old: str, new: str) -> str:
@@ -89,14 +114,8 @@ def main(argv: list[str] | None = None) -> int:
         cmp = gh(f"repos/{repo}/compare/{old}...{ref}")
         # The branch head, asked for directly: compare lists at most 250 commits, so its
         # last one is not the head once the pin is further behind than that.
-        new = gh(f"repos/{repo}/commits/{ref}")["sha"] if cmp["status"] != "identical" else old
-        files = changed_under([f["filename"] for f in cmp.get("files", [])], sub)
-        # The compare API lists at most 300 files; past that, assume the plugin changed.
-        truncated = len(cmp.get("files", [])) >= 300
-        moved = new != old and cmp["status"] == "ahead" and (bool(files) or truncated)
-        if new != old and cmp["status"] != "ahead":
-            raise ValueError(f"{args.plugin}: {ref} is '{cmp['status']}' relative to the pin {old[:7]}; "
-                             "a person should look")
+        head = old if cmp["status"] == "identical" else gh(f"repos/{repo}/commits/{ref}")["sha"]
+        moved, new, files, truncated = judge(old, cmp["status"], cmp.get("files", []), head, sub)
         if moved and not args.check:
             path.write_text(rewrite(text, args.plugin, old, new), encoding="utf-8")
     except (ValueError, RuntimeError, KeyError, StopIteration) as e:
@@ -109,11 +128,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{args.plugin}: {old[:7]} -> {new[:7]} ({len(files)} file(s) changed in {where})")
         for f in files:
             print(f"  {f}")
+        if truncated:
+            print(f"  (more than {COMPARE_FILE_CAP} files changed in the repo; this list is incomplete)")
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as fh:
             fh.write(f"moved={'true' if moved else 'false'}\nold={old}\nnew={new}\nrepo={repo}\n")
-            fh.write("files<<EOF_FILES\n" + "\n".join(f"- `{f}`" for f in files) + "\nEOF_FILES\n")
+            listed = [f"- `{f}`" for f in files]
+            if truncated:
+                listed.append(f"- (more than {COMPARE_FILE_CAP} files changed in the repo; this list is incomplete)")
+            # A random delimiter: a file name cannot close the block and add outputs of its own.
+            mark = f"EOF_{secrets.token_hex(8)}"
+            fh.write(f"files<<{mark}\n" + "\n".join(listed) + f"\n{mark}\n")
     return 0
 
 

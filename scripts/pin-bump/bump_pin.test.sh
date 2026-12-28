@@ -42,5 +42,23 @@ except ValueError:
 files = ["plugins/sub/a.md", "plugins/subway/b.md", "README.md"]
 assert b.changed_under(files, "plugins/sub") == ["plugins/sub/a.md"]   # a sibling folder is not the plugin
 assert b.changed_under(files, "") == files
+# The decision, from compare results as the API returns them.
+A, B = "plugins/sub/a.md", "docs/b.md"
+f = lambda name, prev=None: {"filename": name, **({"previous_filename": prev} if prev else {})}
+assert b.judge(OLD, "identical", [], OLD, "plugins/sub") == (False, OLD, [], False)
+assert b.judge(OLD, "ahead", [f(B)], NEW, "plugins/sub") == (False, NEW, [], False)   # repo moved, plugin did not
+assert b.judge(OLD, "ahead", [f(A), f(B)], NEW, "plugins/sub") == (True, NEW, [A], False)
+assert b.judge(OLD, "ahead", [f(B)], NEW, "") == (True, NEW, [B], False)              # whole-repo plugin
+# A file renamed out of the plugin's folder is a change to the plugin.
+assert b.judge(OLD, "ahead", [f("docs/a.md", A)], NEW, "plugins/sub") == (True, NEW, [A], False)
+# Past the API's cap the list is incomplete: move the pin and say so.
+many = [f(f"docs/{i}.md") for i in range(b.COMPARE_FILE_CAP)]
+assert b.judge(OLD, "ahead", many, NEW, "plugins/sub") == (True, NEW, [], True)
+for status in ("behind", "diverged"):
+    try:
+        b.judge(OLD, status, [], NEW, "")
+        raise SystemExit(f"a {status} branch moved the pin")
+    except ValueError:
+        pass
 print("bump_pin: ok")
 PY

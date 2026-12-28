@@ -67,6 +67,8 @@ jobs:
     name: bump (${{ matrix.plugin }})
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 5
+    # A reusable cannot raise the token it is handed, so the calling job must grant
+    # contents: write. This line only narrows the token to that and nothing more.
     permissions:
       contents: write   # push the branch to the marketplace repo
     strategy:
