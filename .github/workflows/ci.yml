@@ -31,6 +31,9 @@ jobs:
       # The marketplace lint is bash and jq. One broken fixture per rule.
       - name: Marketplace lint tests
         run: bash scripts/marketplace-lint/lint-marketplace.test.sh
+      # The pin bump's own logic, with no network.
+      - name: Pin bump tests
+        run: bash scripts/pin-bump/bump_pin.test.sh
 
   # The floor reusable, run on this repo's own changes. The swept stub cannot
   # live here (its filename is the reusable's), so this is the only place a
