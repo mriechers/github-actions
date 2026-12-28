@@ -38,7 +38,7 @@ name: Pin bump (reusable)
 #         github_app_private_key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
 #
 # Pin a full commit SHA. The script is checked out at the same commit as this
-# workflow, so the pin covers both. List only plugins released from their
+# workflow (job.workflow_sha), and the run fails if it is not, so the pin covers both. List only plugins released from their
 # repo's default branch; one released by tag or by hand stays off the list.
 
 on:
@@ -79,16 +79,37 @@ jobs:
       - name: Checkout the marketplace
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
 
-      # The script comes from this repo at the commit the caller pinned.
+      # The script comes from this repo at the commit the caller pinned:
+      # job.workflow_sha is the commit of this workflow file as the caller
+      # referenced it. An empty value would make checkout fall back to the
+      # default branch without saying so, and the caller's pin would then not
+      # cover the script. So stop when it is empty, and check the result.
+      - name: Require the pinned commit
+        env:
+          PINNED: ${{ job.workflow_sha }}
+        run: |
+          if [[ ! "$PINNED" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::job.workflow_sha is '$PINNED', not a commit. Refusing to run the bump script from an unpinned commit."
+            exit 1
+          fi
+
       - name: Checkout the bump script
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
-          repository: mriechers/github-actions
-          ref: ${{ github.job_workflow_sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .pin-bump
           sparse-checkout: scripts/pin-bump
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Confirm the script is at the pinned commit
+        env:
+          PINNED: ${{ job.workflow_sha }}
+        run: |
+          got="$(git -C .pin-bump rev-parse HEAD)"
+          echo "bump script at $got; caller pinned $PINNED"
+          [ "$got" = "$PINNED" ]
 
       - name: Create GitHub App token
         id: app-token

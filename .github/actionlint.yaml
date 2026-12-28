@@ -5,3 +5,8 @@ paths:
       # github.job_workflow_sha is documented for reusable workflows but
       # missing from actionlint's context schema.
       - 'property "job_workflow_sha" is not defined'
+      # job.workflow_sha and job.workflow_repository (the reusable workflow's
+      # own commit and repo) are in GitHub's contexts reference but not yet in
+      # actionlint's schema.
+      - 'property "workflow_sha" is not defined'
+      - 'property "workflow_repository" is not defined'
