@@ -135,14 +135,29 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # job.workflow_sha is the commit of this workflow file as the
+      # caller referenced it. (github.job_workflow_sha, used here before, is
+      # empty at run time; checkout then fell back to the default branch
+      # without saying so.) Stop when neither it nor the
+      # override names a ref.
+      - name: Require a ref for the review protocol library
+        env:
+          REF: ${{ inputs.protocol_ref != '' && inputs.protocol_ref || job.workflow_sha }}
+        run: |
+          if [ -z "$REF" ]; then
+            echo "::error::No ref for the review protocol library: job.workflow_sha is empty and protocol_ref is not set. Refusing to fall back to the default branch."
+            exit 1
+          fi
+          echo "review protocol library ref: $REF"
+
       - name: Checkout review protocol library
         # The protocol scripts (pr_label.py, review_publish.py) come from the
         # same SHA the consumer pinned this workflow to, so a re-pin moves the
         # workflow and its taxonomy together, atomically.
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          repository: mriechers/github-actions
-          ref: ${{ inputs.protocol_ref != '' && inputs.protocol_ref || github.job_workflow_sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ inputs.protocol_ref != '' && inputs.protocol_ref || job.workflow_sha }}
           path: .protocol
           fetch-depth: 1
           persist-credentials: false

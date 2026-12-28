@@ -38,13 +38,20 @@ review check as a skip rather than a verdict.
 
 Ref: mriechers/github-actions#16.
 
-## `job_workflow_sha` is verified — stop treating it as an open question
+## `github.job_workflow_sha` is empty — a checkout that "succeeds" proves nothing
 
-Same run settled the long-open assumption. With `protocol_ref` empty, the
-"Checkout review protocol library" step resolved `github.job_workflow_sha` and
-succeeded, and `.protocol/scripts/review_publish.py` actually executed. SHA-pinned
-reusable calls do populate it. `protocol_ref` remains the escape hatch if it ever
-regresses.
+**Corrected 2026-12-28.** This entry used to say the value was verified because the
+"Checkout review protocol library" step succeeded with `protocol_ref` empty. It
+succeeded because an empty `ref` makes `actions/checkout` take the default branch,
+without saying so. A marketplace-lint run that day showed it: the caller pinned
+`39393bf2`, the checkout step printed no `ref` input, and its `git log -1` was
+`main`'s head. So a consumer's pin covered the workflow file but not the scripts.
+
+The reusables now use `job.workflow_sha` and `job.workflow_repository` (GitHub's
+contexts reference, "job context workflow identity") and stop when the value is
+empty. **Don't** take a successful checkout as proof of a pin: compare the commit it
+checked out with the SHA the caller pinned. marketplace-lint and pin-bump do that
+comparison in a step of their own.
 
 ## "In scope" is not "installed" — and there is no path here for enrolling a repo
 
